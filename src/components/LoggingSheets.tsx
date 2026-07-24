@@ -1,8 +1,44 @@
 import { addDays, eachDayOfInterval, endOfWeek, format, parseISO, startOfWeek } from 'date-fns'
-import { CalendarCheck, Check, ChevronRight, Clock3, Minus, X } from 'lucide-react'
+import { CalendarCheck, Check, ChevronRight, Clock3, Minus, Plus, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { getEventStatus } from '../lib/eventLogging'
 import type { DailyLog, DailySchedule, ScheduleEvent } from '../lib/types'
+
+export function CustomEventSheet({
+  date,
+  initialStart,
+  initialEnd,
+  onClose,
+  onSave,
+}: {
+  date: string
+  initialStart: string
+  initialEnd: string
+  onClose: () => void
+  onSave: (title: string, start: string, end: string) => Promise<void>
+}) {
+  const [title, setTitle] = useState('')
+  const [start, setStart] = useState(initialStart)
+  const [end, setEnd] = useState(initialEnd)
+  const [saving, setSaving] = useState(false)
+  const save = async () => {
+    if (!title.trim() || !start || !end) return
+    setSaving(true)
+    await onSave(title.trim(), start, end)
+    setSaving(false)
+  }
+  return (
+    <SheetFrame title="Add calendar item" eyebrow={format(parseISO(date), 'EEEE, d MMMM')} onClose={onClose}>
+      <label className="text-xs text-muted">What do you want to do?<input autoFocus aria-label="Custom event title" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Reading, appointment, personal project…" className="mt-2 w-full" /></label>
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        <label className="text-[10px] text-muted">Starts<input aria-label="Custom event start" type="time" value={start} onChange={(event) => setStart(event.target.value)} className="mt-1 w-full !py-2 text-xs" /></label>
+        <label className="text-[10px] text-muted">Ends<input aria-label="Custom event end" type="time" value={end} onChange={(event) => setEnd(event.target.value)} className="mt-1 w-full !py-2 text-xs" /></label>
+      </div>
+      <p className="mt-3 text-[10px] leading-4 text-muted">This is owned by Tempo Core and remains visible even when health apps are disabled.</p>
+      <button disabled={saving || !title.trim() || !start || !end} onClick={() => void save()} className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-mint py-3 text-sm font-semibold text-ink disabled:opacity-40"><Plus size={15} />{saving ? 'Adding…' : 'Add to timeline'}</button>
+    </SheetFrame>
+  )
+}
 
 export function EventQuickLogSheet({
   event,

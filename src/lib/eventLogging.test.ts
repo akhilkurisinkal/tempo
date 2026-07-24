@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { applyEventLog } from './eventLogging'
 import { emptyDailyLog, type DailySchedule } from './types'
-import { templateFor } from './templates'
 
 const schedule: DailySchedule = {
   id: 'schedule-1',
   date: '2026-07-24',
   shift_type: 'APAC',
   work_mode: 'WFH',
-  events: templateFor('APAC', 'WFH'),
+  events: [
+    { id: 'wake', type: 'wake', title: 'Wake', start: '05:00', end: '05:30' },
+    { id: 'meal-1', type: 'meal', title: 'Meal 1', start: '08:00' },
+    { id: 'meal-2', type: 'meal', title: 'Meal 2', start: '12:00' },
+    { id: 'gym', type: 'gym', title: 'Workout', start: '16:00', end: '17:00' },
+  ],
   is_transition: false,
   edited: false,
   updated_at: new Date().toISOString(),
@@ -39,7 +43,7 @@ describe('event logging', () => {
     const usSchedule: DailySchedule = {
       ...schedule,
       shift_type: 'US',
-      events: templateFor('US', 'WFH'),
+      events: [{ id: 'us-work', type: 'work', title: 'US shift', start: '21:30', end: '07:00' }],
     }
     const shift = usSchedule.events.find((event) => event.type === 'work')!
     const result = applyEventLog(emptyDailyLog(usSchedule.date), shift, usSchedule, '06:55', 'done')

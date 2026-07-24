@@ -2,6 +2,7 @@ import { DBSchema, IDBPDatabase, openDB } from 'idb'
 import type {
   AppMeta,
   BaseRecord,
+  CalendarEvent,
   DailyLog,
   DailySchedule,
   ShiftBlock,
@@ -25,6 +26,11 @@ interface TempoDB extends DBSchema {
     value: DailyLog
     indexes: { 'by-date': string; 'by-updated': string }
   }
+  calendar_events: {
+    key: string
+    value: CalendarEvent
+    indexes: { 'by-date': string; 'by-schedule': string; 'by-updated': string }
+  }
   syncQueue: {
     key: number
     value: SyncQueueItem
@@ -39,28 +45,104 @@ interface TempoDB extends DBSchema {
 let database: Promise<IDBPDatabase<TempoDB>> | undefined
 
 export function getDB() {
-  database ??= openDB<TempoDB>('tempo-shift-health', 1, {
-    upgrade(db) {
-      const blocks = db.createObjectStore('shift_blocks', { keyPath: 'id' })
-      blocks.createIndex('by-start', 'start_date')
-      blocks.createIndex('by-updated', 'updated_at')
+  database ??= openDB<TempoDB>('tempo-shift-health', 4, {
+    async upgrade(db, oldVersion, _newVersion, transaction) {
+      if (oldVersion < 1) {
+        const blocks = db.createObjectStore('shift_blocks', { keyPath: 'id' })
+        blocks.createIndex('by-start', 'start_date')
+        blocks.createIndex('by-updated', 'updated_at')
 
-      const schedules = db.createObjectStore('daily_schedules', { keyPath: 'id' })
-      schedules.createIndex('by-date', 'date', { unique: true })
-      schedules.createIndex('by-updated', 'updated_at')
+        const schedules = db.createObjectStore('daily_schedules', { keyPath: 'id' })
+        schedules.createIndex('by-date', 'date', { unique: true })
+        schedules.createIndex('by-updated', 'updated_at')
 
-      const logs = db.createObjectStore('daily_logs', { keyPath: 'id' })
-      logs.createIndex('by-date', 'date', { unique: true })
-      logs.createIndex('by-updated', 'updated_at')
+        const logs = db.createObjectStore('daily_logs', { keyPath: 'id' })
+        logs.createIndex('by-date', 'date', { unique: true })
+        logs.createIndex('by-updated', 'updated_at')
 
-      const queue = db.createObjectStore('syncQueue', { keyPath: 'id', autoIncrement: true })
-      queue.createIndex('by-queued', 'queued_at')
-      queue.createIndex('by-record', 'record_id')
+        const queue = db.createObjectStore('syncQueue', { keyPath: 'id', autoIncrement: true })
+        queue.createIndex('by-queued', 'queued_at')
+        queue.createIndex('by-record', 'record_id')
 
-      db.createObjectStore('meta', { keyPath: 'key' })
+        db.createObjectStore('meta', { keyPath: 'key' })
+      }
+      if (oldVersion < 2) {
+        const events = db.createObjectStore('calendar_events', { keyPath: 'id' })
+        events.createIndex('by-date', 'date')
+        events.createIndex('by-schedule', 'schedule_id')
+        events.createIndex('by-updated', 'updated_at')
+
+        let cursor = await transaction.objectStore('daily_schedules').openCursor()
+        while (cursor) {
+          const schedule = cursor.value
+          let dayOffset = 0
+          let priorStart: number | undefined
+          for (const [sortOrder, event] of schedule.events.entries()) {
+            const start = minutesOfDay(event.start)
+            if (priorStart !== undefined && priorStart - start > 6 * 60) dayOffset += 1
+            priorStart = start
+            const migratedEvent: CalendarEvent = {
+              ...event,
+              schedule_id: schedule.id,
+              date: schedule.date,
+              module_id: sourceForType(event.type),
+              day_offset: dayOffset,
+              sort_order: sortOrder,
+              updated_at: schedule.updated_at,
+            }
+            await events.put(migratedEvent)
+            if (db.objectStoreNames.contains('syncQueue')) {
+              await transaction.objectStore('syncQueue').add({
+                table: 'calendar_events',
+                operation: 'upsert',
+                record_id: migratedEvent.id,
+                payload: migratedEvent,
+                queued_at: migratedEvent.updated_at,
+                attempts: 0,
+              })
+            }
+          }
+          await cursor.update({ ...schedule, events: [] })
+          cursor = await cursor.continue()
+        }
+      }
+      if (oldVersion < 4 && db.objectStoreNames.contains('calendar_events')) {
+        const events = transaction.objectStore('calendar_events')
+        let cursor = await events.openCursor()
+        while (cursor) {
+          const event = cursor.value
+          if (event.module_id === 'sleep' || event.module_id === 'nutrition' || event.module_id === 'workout') {
+            await cursor.delete()
+            if (db.objectStoreNames.contains('syncQueue')) {
+              await transaction.objectStore('syncQueue').add({
+                table: 'calendar_events',
+                operation: 'delete',
+                record_id: event.id,
+                payload: null,
+                queued_at: new Date().toISOString(),
+                attempts: 0,
+              })
+            }
+          }
+          cursor = await cursor.continue()
+        }
+      }
     },
   })
   return database
+}
+
+const minutesOfDay = (time: string) => {
+  const [hours, minutes] = time.split(':').map(Number)
+  return hours * 60 + minutes
+}
+
+const sourceForType = (type: CalendarEvent['type']): CalendarEvent['module_id'] => {
+  if (type === 'work' || type === 'commute') return 'shifts'
+  if (type === 'wake' || type === 'wind_down' || type === 'sleep') return 'sleep'
+  if (type === 'meal') return 'nutrition'
+  if (type === 'gym') return 'workout'
+  return 'core'
 }
 
 export async function localUpsert<T extends BaseRecord>(table: SyncTable, record: T, enqueue = true) {

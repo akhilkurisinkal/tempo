@@ -1,15 +1,8 @@
+import { addDays, format, isToday, parseISO } from 'date-fns'
 import {
-  addDays,
-  format,
-  isToday,
-  parseISO,
-} from 'date-fns'
-import {
-  AlarmClock,
-  BatteryMedium,
-  BedDouble,
-  Beef,
   BriefcaseBusiness,
+  BedDouble,
+  CalendarPlus,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -24,11 +17,13 @@ import {
   Sun,
   Utensils,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
-import { DayEventPickerSheet, EventQuickLogSheet, WeeklyReviewSheet } from './LoggingSheets'
+import { useEffect, useMemo, useState } from 'react'
+import { CustomEventSheet, DayEventPickerSheet, EventQuickLogSheet, WeeklyReviewSheet } from './LoggingSheets'
+import { emptyCalendarSchedule, freeTimeSlots, minutesOfDay, timeFromMinutes } from '../lib/calendar'
 import { applyEventLog, getEventStatus } from '../lib/eventLogging'
+import { schedulesForModules, type TempoModuleState } from '../lib/modules'
 import { resolveCurrentPhase, type PhaseState } from '../lib/phase'
-import { emptyDailyLog, type DailyLog, type DailySchedule, type ScheduleEvent } from '../lib/types'
+import { emptyDailyLog, type CalendarEvent, type DailyLog, type DailySchedule, type ScheduleEvent } from '../lib/types'
 
 const icons: Record<ScheduleEvent['type'], typeof Sun> = {
   wake: Sun, meal: Utensils, gym: Dumbbell, work: BriefcaseBusiness, commute: Footprints,
@@ -66,7 +61,8 @@ export function TodayView({
   log,
   saveLog,
   saveSchedule,
-  goToPlan,
+  enabledModules,
+  addCalendarItem,
 }: {
   date: string
   setDate: (date: string) => void
@@ -76,23 +72,35 @@ export function TodayView({
   log?: DailyLog
   saveLog: (log: DailyLog) => Promise<unknown>
   saveSchedule: (schedule: DailySchedule) => Promise<unknown>
-  goToPlan: () => void
+  enabledModules: TempoModuleState
+  addCalendarItem: (event: Pick<CalendarEvent, 'date' | 'title' | 'start' | 'end'> & Partial<Pick<CalendarEvent, 'day_offset'>>) => Promise<unknown>
 }) {
   const dailyLog = log ?? emptyDailyLog(date)
+  const daySchedule = useMemo(() => schedule ?? emptyCalendarSchedule(date), [date, schedule])
   const [editing, setEditing] = useState(false)
-  const [draftEvents, setDraftEvents] = useState(schedule?.events ?? [])
+  const [draftEvents, setDraftEvents] = useState(daySchedule.events)
   const [loggerTarget, setLoggerTarget] = useState<{ event: ScheduleEvent; date: string }>()
   const [dayPickerOpen, setDayPickerOpen] = useState(false)
   const [weeklyReviewOpen, setWeeklyReviewOpen] = useState(false)
+  const [calendarTarget, setCalendarTarget] = useState<{ start: string; end: string; dayOffset: number }>()
   const liveDate = isToday(parseISO(date))
+  const moduleSchedules = useMemo(() => schedulesForModules(schedules, enabledModules), [enabledModules, schedules])
+  const moduleSchedule = moduleSchedules.find((item) => item.id === daySchedule.id) ?? daySchedule
+  const freeSlots = useMemo(() => freeTimeSlots(moduleSchedule?.events ?? []), [moduleSchedule])
+  const timelineItems = useMemo(() => [
+    ...(moduleSchedule?.events ?? []).map((event) => ({
+      kind: 'event' as const,
+      position: (event.day_offset ?? 0) * 1440 + minutesOfDay(event.start),
+      event,
+    })),
+    ...freeSlots.map((slot) => ({ kind: 'free' as const, position: slot.startMinutes, slot })),
+  ].sort((a, b) => a.position - b.position), [freeSlots, moduleSchedule])
   const phase: PhaseState = useMemo(
     () => liveDate
-      ? resolveCurrentPhase(schedules)
-      : { current: undefined, next: schedule?.events[0], minutes: 0 },
-    [liveDate, schedule, schedules],
+      ? resolveCurrentPhase(moduleSchedules)
+      : { current: undefined, next: moduleSchedule?.events[0], minutes: 0 },
+    [liveDate, moduleSchedule, moduleSchedules],
   )
-  const completed = dailyLog.meals.filter((meal) => meal.logged).length + Number(dailyLog.workout.done)
-  const completion = Math.round((completed / 5) * 100)
   const focusEvent = phase.current ?? phase.next
   const activeSourceSchedule = phase.current
     ? schedules.find((item) => item.events.some((event) => event.id === phase.current?.id))
@@ -102,9 +110,17 @@ export function TodayView({
     : dailyLog
   const activeStatus = phase.current ? getEventStatus(activeLog, phase.current, activeSourceSchedule) : undefined
 
-  const updateLog = (next: DailyLog) => void saveLog({ ...next, updated_at: new Date().toISOString() })
+  useEffect(() => {
+    setDraftEvents(daySchedule.events)
+    setEditing(false)
+  }, [daySchedule])
+
   const changeDate = (amount: number) => setDate(format(addDays(parseISO(date), amount), 'yyyy-MM-dd'))
   const scrollToTimeline = () => document.getElementById('daily-timeline')?.scrollIntoView({ behavior: 'smooth' })
+  const openNewItem = () => {
+    const start = liveDate ? format(new Date(), 'HH:mm') : '09:00'
+    setCalendarTarget({ start, end: timeFromMinutes(minutesOfDay(start) + 60), dayOffset: 0 })
+  }
   const saveEventEntry = async (targetDate: string, event: ScheduleEvent, time: string, status: 'done' | 'skipped') => {
     const targetLog = logs.find((item) => item.date === targetDate) ?? emptyDailyLog(targetDate)
     const sourceSchedule = schedules.find((item) => item.events.some((candidate) => candidate.id === event.id))
@@ -122,22 +138,8 @@ export function TodayView({
     return mealIndex >= 0 ? targetLog?.meals[mealIndex]?.logged_at : undefined
   }
 
-  if (!schedule) {
-    return (
-      <div className="mx-auto max-w-6xl px-5 pt-8 lg:px-10 lg:pt-10">
-        <div className="mx-auto max-w-xl card p-7 text-center lg:p-10">
-          <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-mint/10 text-mint"><AlarmClock size={26} /></div>
-          <div className="eyebrow mt-6">Ready when you are</div>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight">Map your first shift block</h1>
-          <p className="mx-auto mt-3 max-w-sm text-sm leading-6 text-muted">Choose a date range and shift. Tempo will build every day locally, including office days and transition buffers.</p>
-          <button onClick={goToPlan} className="mt-7 inline-flex items-center gap-2 rounded-xl bg-mint px-5 py-3 text-sm font-semibold text-ink"><Plus size={17} />Add shift block</button>
-        </div>
-      </div>
-    )
-  }
-
   return (
-    <div className="fade-in mx-auto max-w-6xl px-5 lg:px-10 lg:pt-8">
+    <div className="fade-in mx-auto max-w-6xl px-4 sm:px-5 lg:px-10 lg:pt-8">
       <div className="flex items-end justify-between">
         <div>
           <div className="eyebrow">{isToday(parseISO(date)) ? 'Today' : format(parseISO(date), 'EEEE')}</div>
@@ -152,20 +154,22 @@ export function TodayView({
 
       <section className="relative mt-6 overflow-hidden rounded-[1.5rem] border border-[#35432c] bg-[#172019] p-6 lg:p-8">
         <div className="absolute -right-20 -top-28 size-72 rounded-full bg-mint/10 blur-3xl" />
-        <div className="relative grid gap-7 md:grid-cols-[1fr_auto] md:items-end">
-          <div>
+        <div className="relative min-w-0">
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold tracking-wider ${colors[schedule.shift_type]}`}>{schedule.shift_type}</span>
-              <span className="rounded-full border border-white/10 px-2.5 py-1 text-[10px] font-medium text-muted">{schedule.work_mode}</span>
-              {schedule.edited && <span className="text-[10px] text-muted">Edited</span>}
+              {daySchedule.shift_type === 'CALENDAR'
+                ? <span className="rounded-full bg-mint/10 px-2.5 py-1 text-[10px] font-bold tracking-wider text-mint">TEMPO CALENDAR</span>
+                : <><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold tracking-wider ${colors[daySchedule.shift_type]}`}>{daySchedule.shift_type}</span><span className="rounded-full border border-white/10 px-2.5 py-1 text-[10px] font-medium text-muted">{daySchedule.work_mode}</span></>}
+              {daySchedule.edited && daySchedule.shift_type !== 'CALENDAR' && <span className="text-[10px] text-muted">Edited</span>}
             </div>
             <p className="mt-7 text-xs font-medium uppercase tracking-[.15em] text-mint/70">{!liveDate ? 'Daily brief' : phase.current ? 'Current phase' : phase.next ? 'Up next' : 'Daily brief'}</p>
-            <h2 className="mt-2 text-4xl font-semibold tracking-[-.04em] text-white lg:text-5xl">{focusEvent?.title ?? 'Plan the day'}</h2>
+            <h2 className="mt-2 break-words text-3xl font-semibold tracking-[-.04em] text-white sm:text-4xl lg:text-5xl">{focusEvent?.title ?? 'Plan the day'}</h2>
             <div className="mt-4 flex items-center gap-2 text-sm text-[#aeb9b0]">
-              {phase.current && phase.next ? <><Clock3 size={15} /><span>Next: {phase.next.title} in <strong className="font-semibold text-white">{phase.minutes >= 60 ? `${Math.floor(phase.minutes / 60)}h ${phase.minutes % 60}m` : `${phase.minutes}m`}</strong></span></> : phase.next ? <><Clock3 size={15} /><span>At {phase.next.start} · <strong className="font-semibold text-white">{phase.minutes >= 60 ? `${Math.floor(phase.minutes / 60)}h ${phase.minutes % 60}m` : `${phase.minutes}m`}</strong> away</span></> : <span>Your schedule is saved on this device.</span>}
+              {phase.current && phase.next ? <><Clock3 size={15} /><span>Next: {phase.next.title} in <strong className="font-semibold text-white">{phase.minutes >= 60 ? `${Math.floor(phase.minutes / 60)}h ${phase.minutes % 60}m` : `${phase.minutes}m`}</strong></span></> : phase.next ? <><Clock3 size={15} /><span>At {phase.next.start} · <strong className="font-semibold text-white">{phase.minutes >= 60 ? `${Math.floor(phase.minutes / 60)}h ${phase.minutes % 60}m` : `${phase.minutes}m`}</strong> away</span></> : <span>{daySchedule.events.length ? 'Your calendar is saved on this device.' : 'This day is open. Add anything you want.'}</span>}
             </div>
             <div className="mt-5 flex flex-wrap gap-2">
               {phase.current && <button onClick={() => setLoggerTarget({ event: phase.current!, date: activeSourceSchedule?.date ?? date })} className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold ${activeStatus ? 'border border-mint/25 bg-mint/10 text-mint' : 'bg-mint text-ink'}`}>{activeStatus ? <Check size={14} /> : <Plus size={14} />}{activeStatus ? 'Edit current log' : actionLabel(phase.current)}</button>}
+              {!focusEvent && <button onClick={openNewItem} className="flex items-center gap-2 rounded-xl bg-mint px-4 py-2.5 text-xs font-semibold text-ink"><Plus size={14} />Add calendar item</button>}
             </div>
             {(phase.next || phase.nextSleep) && (
               <div className="mt-6 rounded-2xl border border-white/10 bg-black/15 p-4">
@@ -185,93 +189,81 @@ export function TodayView({
               </div>
             )}
           </div>
-          <div className="flex items-center gap-4 md:flex-col md:items-end">
-            <div className="relative grid size-20 place-items-center">
-              <svg className="absolute inset-0 size-20"><circle cx="40" cy="40" r="34" fill="none" stroke="#ffffff12" strokeWidth="6" /><circle className="progress-ring" cx="40" cy="40" r="34" fill="none" stroke="#b8f66b" strokeWidth="6" strokeLinecap="round" strokeDasharray={`${completion * 2.136} 214`} /></svg>
-              <span className="tabular text-lg font-semibold">{completion}%</span>
-            </div>
-            <span className="text-xs text-muted">Daily adherence</span>
-          </div>
         </div>
       </section>
 
-      <div className="mt-6 grid gap-6 xl:grid-cols-[1.35fr_.85fr]">
-        <section id="daily-timeline" className="card scroll-mt-5 p-5 lg:p-6">
-          <div className="flex items-center justify-between">
-            <div><div className="eyebrow">Run of day</div><h2 className="mt-2 text-lg font-semibold">Timeline</h2></div>
-            <div className="flex gap-2">
-              <button onClick={() => setDayPickerOpen(true)} className="flex items-center gap-2 rounded-lg bg-mint px-3 py-2 text-xs font-semibold text-ink"><History size={14} />Log event</button>
-              <button onClick={() => { setDraftEvents(schedule.events); setEditing(!editing) }} className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-xs text-muted hover:text-white"><Pencil size={14} />Edit</button>
+      <div className="mt-6 min-w-0">
+        <section id="daily-timeline" className="card min-w-0 scroll-mt-5 overflow-hidden">
+          <div className="border-b border-line bg-gradient-to-br from-[#19211a] to-panel px-4 py-5 sm:px-6">
+            <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center">
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                <span className="grid size-11 shrink-0 place-items-center rounded-2xl border border-mint/20 bg-mint/10 text-mint"><CalendarPlus size={19} /></span>
+                <div className="min-w-0 flex-1"><div className="eyebrow">Tempo calendar</div><h2 className="mt-2 text-lg font-semibold">Run of day</h2></div>
+              </div>
+              <button onClick={openNewItem} className="group flex w-full shrink-0 items-center justify-center gap-2 rounded-xl border border-mint/30 bg-mint/10 px-3 py-2.5 text-xs font-semibold text-mint transition hover:bg-mint hover:text-ink sm:w-auto">
+                <span className="grid size-5 place-items-center rounded-full bg-mint text-ink transition group-hover:bg-ink group-hover:text-mint"><Plus size={13} strokeWidth={2.5} /></span>
+                New item
+              </button>
             </div>
+            {moduleSchedule.events.length > 0 && <div className="mt-4 flex items-center justify-between border-t border-white/5 pt-3">
+              <span className="text-[10px] text-muted">{moduleSchedule.events.length} {moduleSchedule.events.length === 1 ? 'item' : 'items'} scheduled</span>
+              <div className="flex gap-1">
+                <button onClick={() => setDayPickerOpen(true)} className="flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-[10px] font-medium text-muted hover:bg-white/5 hover:text-white"><History size={13} />Log</button>
+                <button onClick={() => { setDraftEvents(daySchedule.events); setEditing(!editing) }} className="flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-[10px] font-medium text-muted hover:bg-white/5 hover:text-white"><Pencil size={13} />{editing ? 'Cancel' : 'Edit'}</button>
+              </div>
+            </div>}
           </div>
-          <div className="mt-6 space-y-1">
-            {(editing ? draftEvents : schedule.events).map((item, index) => {
+          <div className="p-4 sm:p-6">
+          <div className="space-y-1">
+            {editing ? draftEvents.map((item, index) => {
               const Icon = icons[item.type]
-              const status = getEventStatus(dailyLog, item, schedule)
-              return (
-                <div key={item.id} className="timeline-line relative grid grid-cols-[2.5rem_3.9rem_1fr_auto] items-start gap-2 pb-5">
-                  <div className={`relative z-10 grid size-10 place-items-center rounded-xl ${phase.current?.id === item.id ? 'bg-mint text-ink' : 'border border-line bg-panel-2 text-muted'}`}><Icon size={17} /></div>
-                  {editing ? <input aria-label={`${item.title} time`} type="time" value={item.start} onChange={(e) => setDraftEvents((events) => events.map((event, i) => i === index ? { ...event, start: e.target.value } : event))} className="mt-0.5 w-full !px-1.5 !py-2 text-xs" /> : <span className="tabular pt-2.5 text-xs font-medium text-muted">{item.start}</span>}
-                  <div className="pt-1.5">
-                    {editing ? <input aria-label="Event title" value={item.title} onChange={(e) => setDraftEvents((events) => events.map((event, i) => i === index ? { ...event, title: e.target.value } : event))} className="w-full !py-2 text-sm" /> : <>
-                      <div className="text-sm font-medium">{item.title}</div>
-                      {item.end && <div className="mt-1 text-xs text-muted">Until {item.end}</div>}
-                    </>}
-                  </div>
-                  {!editing && <button aria-label={`${status ? 'Edit log for' : 'Log'} ${item.title}`} onClick={() => setLoggerTarget({ event: item, date })} className={`mt-1.5 grid size-8 place-items-center rounded-lg border ${status === 'done' ? 'border-mint/25 bg-mint/10 text-mint' : status === 'skipped' ? 'border-line bg-white/5 text-muted' : 'border-line text-muted'}`}>{status === 'done' ? <Check size={14} /> : status === 'skipped' ? <span className="text-sm">–</span> : <Plus size={14} />}</button>}
+              return <div key={item.id} className="timeline-line relative grid min-w-0 grid-cols-[2rem_3.25rem_minmax(0,1fr)] items-start gap-1.5 pb-5 sm:grid-cols-[2.5rem_3.9rem_minmax(0,1fr)] sm:gap-2">
+                <div className="relative z-10 grid size-8 place-items-center rounded-lg border border-line bg-panel-2 text-muted sm:size-10 sm:rounded-xl"><Icon size={16} /></div>
+                <input aria-label={`${item.title} time`} type="time" value={item.start} onChange={(e) => setDraftEvents((events) => events.map((event, i) => i === index ? { ...event, start: e.target.value } : event))} className="mt-0.5 w-full !px-1.5 !py-2 text-xs" />
+                <div className="min-w-0 pt-0.5"><input aria-label="Event title" value={item.title} onChange={(e) => setDraftEvents((events) => events.map((event, i) => i === index ? { ...event, title: e.target.value } : event))} className="min-w-0 w-full !py-2 text-sm" /></div>
+              </div>
+            }) : timelineItems.map((item) => {
+              if (item.kind === 'free') {
+                return <div key={item.slot.id} className="timeline-line relative grid min-w-0 grid-cols-[2rem_3.25rem_minmax(0,1fr)_2rem] items-start gap-1.5 pb-5 sm:grid-cols-[2.5rem_3.9rem_minmax(0,1fr)_auto] sm:gap-2">
+                  <div className="relative z-10 grid size-8 place-items-center rounded-lg border border-dashed border-mint/30 bg-mint/5 text-mint sm:size-10 sm:rounded-xl"><Clock3 size={16} /></div>
+                  <span className="tabular pt-2.5 text-xs font-medium text-mint/80">{item.slot.start}</span>
+                  <div className="min-w-0 pt-1.5"><div className="text-sm font-medium text-mint">Free time</div><div className="mt-1 break-words text-xs text-muted">{item.slot.end} · {durationLabel(item.slot.duration)} available{item.slot.dayOffset > 0 ? ' · next day' : ''}</div></div>
+                  <button aria-label={`Add custom event at ${item.slot.start}`} onClick={() => setCalendarTarget({ start: item.slot.start, end: item.slot.end, dayOffset: item.slot.dayOffset })} className="mt-1.5 grid size-8 place-items-center rounded-lg border border-mint/25 bg-mint/10 text-mint"><Plus size={14} /></button>
                 </div>
-              )
+              }
+              const event = item.event
+              const Icon = icons[event.type]
+              const status = getEventStatus(dailyLog, event, daySchedule)
+              return <div key={event.id} className="timeline-line relative grid min-w-0 grid-cols-[2rem_3.25rem_minmax(0,1fr)_2rem] items-start gap-1.5 pb-5 sm:grid-cols-[2.5rem_3.9rem_minmax(0,1fr)_auto] sm:gap-2">
+                <div className={`relative z-10 grid size-8 place-items-center rounded-lg sm:size-10 sm:rounded-xl ${phase.current?.id === event.id ? 'bg-mint text-ink' : 'border border-line bg-panel-2 text-muted'}`}><Icon size={16} /></div>
+                <span className="tabular pt-2.5 text-xs font-medium text-muted">{event.start}{(event.day_offset ?? 0) > 0 && <span className="ml-1 text-[8px] text-us">+1</span>}</span>
+                <div className="min-w-0 pt-1.5"><div className="break-words text-sm font-medium">{event.title}</div>{event.end && <div className="mt-1 text-xs text-muted">Until {event.end}</div>}</div>
+                <button aria-label={`${status ? 'Edit log for' : 'Log'} ${event.title}`} onClick={() => setLoggerTarget({ event, date })} className={`mt-1.5 grid size-8 place-items-center rounded-lg border ${status === 'done' ? 'border-mint/25 bg-mint/10 text-mint' : status === 'skipped' ? 'border-line bg-white/5 text-muted' : 'border-line text-muted'}`}>{status === 'done' ? <Check size={14} /> : status === 'skipped' ? <span className="text-sm">–</span> : <Plus size={14} />}</button>
+              </div>
             })}
+            {!editing && timelineItems.length === 0 && <button onClick={openNewItem} className="group flex w-full flex-col items-center rounded-2xl border border-dashed border-line bg-white/[.015] p-8 text-center text-muted transition hover:border-mint/30 hover:bg-mint/[.03] hover:text-mint"><span className="grid size-10 place-items-center rounded-full border border-line bg-panel-2 transition group-hover:border-mint/30"><Plus size={18} /></span><span className="mt-3 text-sm font-medium">Start your day</span><span className="mt-1 text-xs">Add an appointment, task, or personal event</span></button>}
           </div>
-          {editing && <button onClick={() => { void saveSchedule({ ...schedule, events: draftEvents, edited: true, updated_at: new Date().toISOString() }); setEditing(false) }} className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-mint py-3 text-sm font-semibold text-ink"><Save size={16} />Save day locally</button>}
+          {editing && <button onClick={() => { void saveSchedule({ ...daySchedule, events: draftEvents, edited: true, updated_at: new Date().toISOString() }); setEditing(false) }} className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-mint py-3 text-sm font-semibold text-ink"><Save size={16} />Save day locally</button>}
+          </div>
         </section>
 
-        <div className="space-y-6">
-          <section className="card p-5 lg:p-6">
-            <div className="eyebrow">Fuel</div><h2 className="mt-2 text-lg font-semibold">Four-meal target</h2>
-            <div className="mt-5 space-y-2">
-              {dailyLog.meals.map((meal, index) => (
-                <div key={index} className={`rounded-xl border p-3 transition ${meal.logged ? 'border-mint/30 bg-mint/8' : 'border-line bg-panel-2'}`}>
-                  <button aria-label={`Meal ${index + 1} ${meal.logged ? 'Logged' : 'Tap to log'}`} onClick={() => { const meals = dailyLog.meals.map((item, i) => i === index ? { ...item, logged: !item.logged } : item); updateLog({ ...dailyLog, meals }) }} className="flex w-full items-center justify-between text-sm">
-                    <span className="flex items-center gap-3"><span className={`grid size-7 place-items-center rounded-lg ${meal.logged ? 'bg-mint text-ink' : 'bg-[#20282e] text-muted'}`}>{meal.logged ? <Check size={15} /> : <Beef size={14} />}</span>Meal {index + 1}</span>
-                    <span className="text-xs text-muted">{meal.logged ? 'Logged' : 'Tap to log'}</span>
-                  </button>
-                  <div className="mt-3 grid grid-cols-2 gap-2">
-                    <label className="text-[10px] text-muted">Calories<input aria-label={`Meal ${index + 1} calories`} type="number" inputMode="numeric" placeholder="kcal" value={meal.calories ?? ''} onChange={(event) => { const calories = event.target.value ? Number(event.target.value) : undefined; const meals = dailyLog.meals.map((item, i) => i === index ? { ...item, calories } : item); updateLog({ ...dailyLog, meals }) }} className="mt-1 w-full !px-2.5 !py-2 text-xs" /></label>
-                    <label className="text-[10px] text-muted">Protein<input aria-label={`Meal ${index + 1} protein`} type="number" inputMode="numeric" placeholder="grams" value={meal.protein ?? ''} onChange={(event) => { const protein = event.target.value ? Number(event.target.value) : undefined; const meals = dailyLog.meals.map((item, i) => i === index ? { ...item, protein } : item); updateLog({ ...dailyLog, meals }) }} className="mt-1 w-full !px-2.5 !py-2 text-xs" /></label>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          <section className="card p-5 lg:p-6">
-            <div className="eyebrow">Training</div>
-            <button onClick={() => updateLog({ ...dailyLog, workout: { ...dailyLog.workout, done: !dailyLog.workout.done } })} className={`mt-4 flex w-full items-center gap-4 rounded-xl border p-4 text-left ${dailyLog.workout.done ? 'border-mint/30 bg-mint/8' : 'border-line bg-panel-2'}`}>
-              <span className={`grid size-11 place-items-center rounded-xl ${dailyLog.workout.done ? 'bg-mint text-ink' : 'bg-[#20282e] text-muted'}`}>{dailyLog.workout.done ? <Check /> : <Dumbbell />}</span>
-              <span><span className="block text-sm font-medium">{dailyLog.workout.done ? 'Workout complete' : 'Mark workout done'}</span><span className="mt-1 block text-xs text-muted">{dailyLog.workout.muscle_group ?? 'Hypertrophy session'}</span></span>
-            </button>
-            <div className="mt-3 grid grid-cols-[1fr_7rem] gap-2">
-              <label className="text-[10px] text-muted">Muscle group<input aria-label="Muscle group" placeholder="e.g. Push" value={dailyLog.workout.muscle_group ?? ''} onChange={(event) => updateLog({ ...dailyLog, workout: { ...dailyLog.workout, muscle_group: event.target.value || undefined } })} className="mt-1 w-full !py-2 text-xs" /></label>
-              <label className="text-[10px] text-muted">Minutes<input aria-label="Workout duration" type="number" inputMode="numeric" placeholder="60" value={dailyLog.workout.duration ?? ''} onChange={(event) => updateLog({ ...dailyLog, workout: { ...dailyLog.workout, duration: event.target.value ? Number(event.target.value) : undefined } })} className="mt-1 w-full !py-2 text-xs" /></label>
-            </div>
-          </section>
-
-          <section className="card p-5 lg:p-6">
-            <div className="eyebrow">Recovery check</div>
-            <div className="mt-5 grid grid-cols-2 gap-5">
-              <Metric label="Sleep quality" icon={<BedDouble size={15} />} value={dailyLog.sleep.quality} onChange={(value) => updateLog({ ...dailyLog, sleep: { ...dailyLog.sleep, quality: value } })} />
-              <Metric label="Energy" icon={<BatteryMedium size={15} />} value={dailyLog.energy} onChange={(energy) => updateLog({ ...dailyLog, energy })} />
-              <Metric label="Fatigue" icon={<BatteryMedium size={15} />} value={dailyLog.fatigue} onChange={(fatigue) => updateLog({ ...dailyLog, fatigue })} />
-            </div>
-            <div className="mt-5 grid grid-cols-2 gap-2">
-              <label className="text-[10px] text-muted">Bed time<input aria-label="Bed time" type="time" value={dailyLog.sleep.bed_time ?? ''} onChange={(event) => updateLog({ ...dailyLog, sleep: { ...dailyLog.sleep, bed_time: event.target.value || undefined } })} className="mt-1 w-full !py-2 text-xs" /></label>
-              <label className="text-[10px] text-muted">Wake time<input aria-label="Wake time" type="time" value={dailyLog.sleep.wake_time ?? ''} onChange={(event) => updateLog({ ...dailyLog, sleep: { ...dailyLog.sleep, wake_time: event.target.value || undefined } })} className="mt-1 w-full !py-2 text-xs" /></label>
-            </div>
-            <label className="mt-3 block text-[10px] text-muted">Weekly body weight (kg)<input aria-label="Body weight" type="number" inputMode="decimal" step="0.1" placeholder="Log once a week" value={dailyLog.body_weight ?? ''} onChange={(event) => updateLog({ ...dailyLog, body_weight: event.target.value ? Number(event.target.value) : undefined })} className="mt-1 w-full !py-2 text-xs" /></label>
-          </section>
-        </div>
       </div>
+      {calendarTarget && <CustomEventSheet
+        date={date}
+        initialStart={calendarTarget.start}
+        initialEnd={calendarTarget.end}
+        onClose={() => setCalendarTarget(undefined)}
+        onSave={async (title, start, end) => {
+          await addCalendarItem({
+            date,
+            title,
+            start,
+            end,
+            day_offset: calendarTarget.dayOffset,
+          })
+          setCalendarTarget(undefined)
+        }}
+      />}
       {loggerTarget && <EventQuickLogSheet
         event={loggerTarget.event}
         date={loggerTarget.date}
@@ -284,7 +276,7 @@ export function TodayView({
       />}
       {dayPickerOpen && <DayEventPickerSheet
         date={date}
-        schedule={schedule}
+        schedule={moduleSchedule}
         log={log}
         onClose={() => setDayPickerOpen(false)}
         onSelect={(event) => {
@@ -298,15 +290,11 @@ export function TodayView({
       />}
       {weeklyReviewOpen && <WeeklyReviewSheet
         anchorDate={date}
-        schedules={schedules}
+        schedules={moduleSchedules}
         logs={logs}
         onClose={() => setWeeklyReviewOpen(false)}
         onSaveEntry={(targetDate, event, time, status) => saveEventEntry(targetDate, event, time, status).then(() => undefined)}
       />}
     </div>
   )
-}
-
-function Metric({ label, value, onChange, icon }: { label: string; value?: number; onChange: (value: number) => void; icon: React.ReactNode }) {
-  return <div><div className="flex items-center gap-2 text-xs text-muted">{icon}{label}</div><div className="mt-3 flex gap-1">{[1,2,3,4,5].map((item) => <button aria-label={`${label} ${item}`} key={item} onClick={() => onChange(item)} className={`h-7 flex-1 rounded-md text-[10px] font-semibold ${item <= (value ?? 0) ? 'bg-mint text-ink' : 'bg-panel-2 text-muted'}`}>{item}</button>)}</div></div>
 }

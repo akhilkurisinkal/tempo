@@ -1,13 +1,13 @@
-import { BarChart3, CalendarDays, LayoutDashboard, MoonStar, Radio, Settings2 } from 'lucide-react'
+import { BarChart3, CalendarDays, LayoutDashboard, MoonStar, Radio, Store } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { SyncStatus } from '../lib/sync'
 
-export type View = 'today' | 'plan' | 'calendar' | 'insights'
+export type View = 'today' | 'plan' | 'calendar' | 'apps' | 'insights'
 
 const nav = [
   { id: 'today' as const, label: 'Today', icon: LayoutDashboard },
-  { id: 'plan' as const, label: 'Shift plan', icon: Settings2 },
   { id: 'calendar' as const, label: 'Calendar', icon: CalendarDays },
+  { id: 'apps' as const, label: 'Apps', icon: Store },
   { id: 'insights' as const, label: 'Insights', icon: BarChart3 },
 ]
 

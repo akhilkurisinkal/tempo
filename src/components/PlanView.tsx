@@ -123,7 +123,7 @@ export function PlanView({
 
   return (
     <div className="fade-in mx-auto max-w-6xl px-5 lg:px-10 lg:pt-8">
-      <div><div className="eyebrow">Rotation builder</div><h1 className="mt-2 text-2xl font-semibold tracking-tight lg:text-3xl">Shift plan</h1><p className="mt-2 max-w-xl text-sm leading-6 text-muted">Map each irregular rotation. New daily schedules are generated on-device, with transition days inserted into available gaps.</p></div>
+      <div><div className="eyebrow">Rotation builder</div><h1 className="mt-2 text-2xl font-semibold tracking-tight lg:text-3xl">Shift plan</h1><p className="mt-2 max-w-xl text-sm leading-6 text-muted">Map each irregular rotation. Shift Planner adds only work and commute times to your Tempo calendar.</p></div>
       <div className="mt-7 grid gap-6 xl:grid-cols-[1.2fr_.8fr]">
         <section className="card p-5 lg:p-7">
           <div className="flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl bg-mint/10 text-mint"><CalendarPlus size={19} /></span><div><h2 className="font-semibold">Add a shift block</h2><p className="mt-1 text-xs text-muted">Dates can be changed month to month.</p></div></div>
@@ -144,8 +144,8 @@ export function PlanView({
               {weekdays.map(({ value, label }, index) => <button disabled={shift === 'US'} key={index} onClick={() => toggleOfficeDay(value)} className={`aspect-square rounded-lg text-xs font-medium ${officeDays.includes(value) ? 'bg-mint text-ink' : 'bg-panel-2 text-muted disabled:opacity-30'}`}>{label}</button>)}
             </div>
           </div>
-          <div className="mt-5 flex items-start gap-2 rounded-xl border border-transition/15 bg-transition/5 p-3 text-xs leading-5 text-[#9fbab4]"><Info size={15} className="mt-0.5 shrink-0 text-transition" />If there is a 2–3 day gap from the prior shift, Tempo gradually moves sleep/wake times while retaining four meals.</div>
-          <button disabled={!start || !end || start > end || (shift !== 'US' && officeDays.length !== 2)} onClick={() => void addBlock()} className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-mint py-3.5 text-sm font-semibold text-ink disabled:cursor-not-allowed disabled:opacity-40"><Plus size={17} />Generate schedules</button>
+          <div className="mt-5 flex items-start gap-2 rounded-xl border border-transition/15 bg-transition/5 p-3 text-xs leading-5 text-[#9fbab4]"><Info size={15} className="mt-0.5 shrink-0 text-transition" />Sleep, meals, workouts, and personal items are not filled automatically. Add them independently whenever you want.</div>
+          <button disabled={!start || !end || start > end || (shift !== 'US' && officeDays.length !== 2)} onClick={() => void addBlock()} className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-mint py-3.5 text-sm font-semibold text-ink disabled:cursor-not-allowed disabled:opacity-40"><Plus size={17} />Add shifts to calendar</button>
         </section>
 
         <div className="space-y-6">

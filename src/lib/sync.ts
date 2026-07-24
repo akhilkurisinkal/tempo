@@ -2,7 +2,7 @@ import { deleteQueueItem, getMeta, getQueue, mergeRemote, setMeta, updateQueueIt
 import { hasSupabaseConfig, supabase } from './supabase'
 import type { BaseRecord, SyncTable } from './types'
 
-const tables: SyncTable[] = ['shift_blocks', 'daily_schedules', 'daily_logs']
+const tables: SyncTable[] = ['shift_blocks', 'daily_schedules', 'calendar_events', 'daily_logs']
 let syncing = false
 
 export type SyncStatus = 'local-only' | 'offline' | 'syncing' | 'synced' | 'error'

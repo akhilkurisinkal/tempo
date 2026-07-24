@@ -5,6 +5,37 @@ UK, APAC, and US shifts. The browser database is the source of truth: every scre
 reads from IndexedDB and every mutation commits the record and its queue item in one
 local transaction. Supabase is a background backup/reconciliation target.
 
+## Modular architecture
+
+Tempo Core owns the calendar, current phase, local database, notifications, and
+sync. Shift Planner, Sleep & Recovery, Food & Nutrition, and Workout are built-in
+apps described by manifests in `src/lib/modules.ts`. Each app declares the event
+types and permissions it contributes through the core instead of reading another
+app's data directly. Contributions are stored independently in `calendar_events`
+with their owning `module_id`; Tempo composes and sorts them into each day at read
+time.
+
+The Apps screen stores enabled modules in IndexedDB. Disabling an app removes its
+events, reminders, checklist panels, calendar badges, and insights from the active
+experience without deleting its schedules or log history. Shift Planner is an
+optional schedule provider with the same status as the health apps; Tempo Core is
+only the shared calendar, storage, notification, and sync infrastructure. This
+establishes a safe module contract before supporting downloaded or third-party code.
+
+Tempo calculates open windows between wake and sleep after merging overlapping
+module events. Free windows of 30 minutes or more appear in the day timeline and as
+an hours-available badge in the month calendar. A custom event added to a free slot
+is owned by Tempo Core, immediately recomposes the timeline, and remains visible
+regardless of which optional apps are enabled.
+
+Each app workspace has a simple Overview and Schedule. The app owns its schedule
+entries, while Tempo Core combines their times directly into one daily timeline.
+The calendar itself is standalone: every date is selectable even without a shift
+or enabled app, and personal items are stored as Tempo Core events. Shift Planner
+adds only work and commute entries; it does not manufacture sleep, meal, workout,
+or transition routines. IndexedDB version 4 removes those legacy generated health
+events while preserving personal items, shift events, and logs.
+
 ## 1. Run locally
 
 Requirements: Node.js 20+.
@@ -15,8 +46,9 @@ cp .env.example .env.local
 npm run dev
 ```
 
-The app works without Supabase. Open the URL Vite prints, go to **Shift plan**, add
-a range, then select **Today**. To test the production PWA locally:
+The app works without Supabase. Open the URL Vite prints, go to **Apps → Shift
+Planner → Manage shifts**, add a range, then select **Today**. To test the production
+PWA locally:
 
 ```bash
 npm run build
@@ -28,16 +60,20 @@ Project structure:
 ```text
 src/lib/db.ts             IndexedDB schema + atomic local mutation/queue writes
 src/lib/sync.ts           30-second, reconnect, push and pull reconciliation
-src/lib/templates.ts      Shift templates + 2–3 day transition generation
+src/lib/shiftSchedules.ts Shift Planner work and commute generation
+src/lib/modules.ts        Built-in app manifests + calendar event ownership
+src/lib/calendar.ts       Module composition + cross-midnight free-time calculation
 src/sw.ts                 App-shell cache + Background Sync REST flush
-src/components/           Today, plan, calendar, insights and app chrome
+src/components/           Today, apps, plan, calendar, insights and app chrome
 supabase/schema.sql       Tables, indexes, LWW trigger, grants and RLS
 public/icons/             Standard and maskable PWA icons
 ```
 
 Run `npm test` to verify that a record and its sync operation commit together, an
 offline delete queues a remote delete, selected office weekdays are respected, and
-transition days retain four meals.
+Shift Planner contributes only work/commute events. Module tests also confirm that
+disabling an app filters only its owned calendar events without mutating the saved
+schedule.
 
 ## 2. Supabase schema and Auth
 
@@ -57,8 +93,9 @@ VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
 VITE_SUPABASE_ANON_KEY=YOUR_PUBLISHABLE_OR_ANON_KEY
 ```
 
-Restart Vite. In **Shift plan → Cloud backup**, enter your email and tap **Sign
-in**. The Auth session is stored in IndexedDB, not localStorage.
+Restart Vite. Open **Apps → Shift Planner → Manage shifts → Cloud backup**, enter
+your email, and tap **Sign in**. The Auth session is stored in IndexedDB, not
+localStorage.
 
 Supabase's publishable/anon key is intentionally public; RLS and the signed-in
 user's JWT protect rows. See the current [Supabase API-key
@@ -69,6 +106,11 @@ overview](https://supabase.com/docs/guides/auth).
 
 - `localUpsert` and `localDelete` never await the network. Each opens one IndexedDB
   transaction spanning the target table and `syncQueue`.
+- `daily_schedules` stores day-level shift context. Individual schedule
+  contributions live in `calendar_events`, with `module_id`, `schedule_id`,
+  `day_offset`, and their own `updated_at`.
+- IndexedDB version 2 migrates existing embedded schedule events into
+  `calendar_events` in-place. Existing logs and schedule IDs are preserved.
 - Active schedule states expose a flexible event logger. A log can use the current
   time, scheduled time, or any backfilled date/time; generic event entries are kept
   in `daily_logs.event_logs` and wake, sleep, meal, and workout entries also update
@@ -92,9 +134,10 @@ overview](https://supabase.com/docs/guides/auth).
   single-user/low-concurrency use case; add tombstones if simultaneous multi-device
   editing becomes a real requirement.
 
-If the schema was installed before flexible event logging was added, run
-[`supabase/schema.sql`](supabase/schema.sql) again. Its `add column if not exists`
-statement safely adds `daily_logs.event_logs`.
+If the schema was installed before modular calendar composition was added, run
+[`supabase/schema.sql`](supabase/schema.sql) again. It safely retains the existing
+tables, adds `daily_logs.event_logs` when needed, and creates the
+`calendar_events` table with its indexes, trigger, grants, and RLS policy.
 
 ## 4. PWA and deployment
 

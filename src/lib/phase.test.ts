@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { resolveCurrentPhase } from './phase'
-import { templateFor } from './templates'
 import type { DailySchedule } from './types'
 
 function usDay(date: string): DailySchedule {
@@ -9,7 +8,13 @@ function usDay(date: string): DailySchedule {
     date,
     shift_type: 'US',
     work_mode: 'WFH',
-    events: templateFor('US', 'WFH'),
+    events: [
+      { id: `wake-${date}`, type: 'wake', title: 'Wake', start: '15:30', end: '16:00' },
+      { id: `work-${date}`, type: 'work', title: 'US shift', start: '21:30', end: '07:00' },
+      { id: `meal-${date}`, type: 'meal', title: 'Meal 4', start: '04:30', end: '05:00' },
+      { id: `wind-${date}`, type: 'wind_down', title: 'Wind-down', start: '07:00', end: '07:45' },
+      { id: `sleep-${date}`, type: 'sleep', title: 'Sleep', start: '08:00', end: '08:30' },
+    ],
     is_transition: false,
     edited: false,
     updated_at: new Date().toISOString(),

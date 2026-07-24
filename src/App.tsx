@@ -1,18 +1,24 @@
 import { format } from 'date-fns'
 import { useEffect, useState } from 'react'
 import { registerSW } from 'virtual:pwa-register'
+import { AppsView } from './components/AppsView'
 import { CalendarView } from './components/CalendarView'
 import { Chrome, type View } from './components/Chrome'
 import { InsightsView } from './components/InsightsView'
 import { PlanView } from './components/PlanView'
 import { TodayView } from './components/TodayView'
 import { useTempoData } from './hooks/useTempoData'
+import { useTempoModules } from './hooks/useTempoModules'
 import { getMeta, requestPersistentStorage } from './lib/db'
+import { isEventEnabled } from './lib/modules'
 import { defaultReminderPreferences, scheduleLocalReminders, scheduleLoggingReviewReminder } from './lib/notifications'
 import { startSyncEngine, subscribeToSync, type SyncStatus } from './lib/sync'
-import type { LoggingRhythm, ReminderPreferences } from './lib/types'
+import type { LoggingRhythm, ReminderEventType, ReminderPreferences } from './lib/types'
 
-registerSW({ immediate: true })
+const updateSW = registerSW({
+  immediate: true,
+  onNeedRefresh: () => void updateSW(true),
+})
 
 export default function App() {
   const queryDate = new URLSearchParams(window.location.search).get('date')
@@ -21,6 +27,7 @@ export default function App() {
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(navigator.onLine ? 'local-only' : 'offline')
   const [reminders, setReminders] = useState<ReminderPreferences>(defaultReminderPreferences)
   const data = useTempoData(date)
+  const modules = useTempoModules()
 
   useEffect(() => {
     void requestPersistentStorage()
@@ -30,8 +37,14 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    scheduleLocalReminders(data.schedules, data.logs, reminders)
-  }, [data.logs, data.schedules, reminders])
+    const eventTypes = Object.fromEntries(
+      (Object.keys(reminders.eventTypes) as ReminderEventType[]).map((type) => [
+        type,
+        reminders.eventTypes[type] && isEventEnabled(type, modules.enabled),
+      ]),
+    ) as ReminderPreferences['eventTypes']
+    scheduleLocalReminders(data.schedules, data.logs, { ...reminders, eventTypes })
+  }, [data.logs, data.schedules, modules.enabled, reminders])
 
   useEffect(() => {
     void getMeta('reminder_preferences').then((stored) => {
@@ -72,10 +85,11 @@ export default function App() {
 
   return (
     <Chrome view={view} setView={setView} syncStatus={syncStatus}>
-      {view === 'today' && <TodayView date={date} setDate={setDate} schedule={data.selectedSchedule} schedules={data.schedules} logs={data.logs} log={data.selectedLog} saveLog={data.saveLog} saveSchedule={data.saveSchedule} goToPlan={() => setView('plan')} />}
+      {view === 'today' && <TodayView date={date} setDate={setDate} schedule={data.selectedSchedule} schedules={data.schedules} logs={data.logs} log={data.selectedLog} saveLog={data.saveLog} saveSchedule={data.saveSchedule} addCalendarItem={data.addCalendarItem} enabledModules={modules.enabled} />}
       {view === 'plan' && <PlanView blocks={data.blocks} saveBlock={data.saveBlock} deleteBlock={data.deleteBlock} />}
-      {view === 'calendar' && <CalendarView schedules={data.schedules} logs={data.logs} openDate={openDate} />}
-      {view === 'insights' && <InsightsView schedules={data.schedules} logs={data.logs} />}
+      {view === 'calendar' && <CalendarView schedules={data.schedules} logs={data.logs} openDate={openDate} enabledModules={modules.enabled} />}
+      {view === 'apps' && <AppsView enabled={modules.enabled} toggle={modules.toggle} blocks={data.blocks} schedules={data.schedules} logs={data.logs} calendarEvents={data.calendarEvents} openToday={() => setView('today')} openCalendar={() => setView('calendar')} openShiftPlanner={() => setView('plan')} />}
+      {view === 'insights' && <InsightsView schedules={data.schedules} logs={data.logs} enabledModules={modules.enabled} />}
     </Chrome>
   )
 }

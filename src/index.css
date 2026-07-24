@@ -63,6 +63,9 @@ input:focus, select:focus { border-color: #b8f66b; box-shadow: 0 0 0 3px #b8f66b
   background: #253039;
 }
 .timeline-line:last-child::before { display: none; }
+@media (max-width: 639px) {
+  .timeline-line::before { left: 1rem; top: 2rem; }
+}
 .fade-in { animation: fade-in .28s ease-out; }
 @keyframes fade-in { from { opacity: 0; transform: translateY(5px); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

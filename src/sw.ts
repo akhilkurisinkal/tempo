@@ -1,13 +1,23 @@
 /// <reference lib="webworker" />
 import { cleanupOutdatedCaches, precacheAndRoute } from 'workbox-precaching'
+import { clientsClaim } from 'workbox-core'
 import { registerRoute } from 'workbox-routing'
 import { CacheFirst, NetworkFirst, StaleWhileRevalidate } from 'workbox-strategies'
 import { ExpirationPlugin } from 'workbox-expiration'
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<unknown> }
 
+self.skipWaiting()
+clientsClaim()
 cleanupOutdatedCaches()
 precacheAndRoute(self.__WB_MANIFEST)
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(Promise.all([
+    caches.delete('tempo-pages'),
+    caches.delete('tempo-assets'),
+  ]))
+})
 
 registerRoute(
   ({ request }) => request.mode === 'navigate',
@@ -67,7 +77,9 @@ const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY
 
 function openTempoDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1)
+    // Do not request a version here: the app owns schema upgrades and legacy
+    // event migration. The worker only opens whichever version is current.
+    const request = indexedDB.open(DB_NAME)
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)
   })

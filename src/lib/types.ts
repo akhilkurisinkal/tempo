@@ -1,9 +1,12 @@
 export type ShiftType = 'UK' | 'APAC' | 'US' | 'TRANSITION'
 export type WorkMode = 'WFH' | 'OFFICE'
-export type SyncTable = 'shift_blocks' | 'daily_schedules' | 'daily_logs'
+export type DayType = ShiftType | 'CALENDAR'
+export type DayMode = WorkMode | 'PERSONAL'
+export type SyncTable = 'shift_blocks' | 'daily_schedules' | 'calendar_events' | 'daily_logs'
 export type SyncOperation = 'upsert' | 'delete'
 export type LoggingFrequency = 'manual' | 'daily' | 'weekly'
 export type ReminderEventType = Exclude<ScheduleEvent['type'], 'custom'>
+export type CalendarSource = 'core' | 'shifts' | 'sleep' | 'nutrition' | 'workout'
 
 export interface LoggingRhythm {
   frequency: LoggingFrequency
@@ -36,17 +39,32 @@ export interface ScheduleEvent {
   start: string
   end?: string
   note?: string
+  source_module?: CalendarSource
+  day_offset?: number
 }
 
 export interface DailySchedule extends BaseRecord {
   date: string
-  shift_type: ShiftType
-  work_mode: WorkMode
+  shift_type: DayType
+  work_mode: DayMode
   events: ScheduleEvent[]
   is_transition: boolean
   transition_from?: Exclude<ShiftType, 'TRANSITION'>
   transition_to?: Exclude<ShiftType, 'TRANSITION'>
   edited: boolean
+}
+
+export interface CalendarEvent extends BaseRecord {
+  schedule_id: string
+  date: string
+  module_id: CalendarSource
+  type: ScheduleEvent['type']
+  title: string
+  start: string
+  end?: string
+  note?: string
+  day_offset: number
+  sort_order: number
 }
 
 export interface MealLog {
