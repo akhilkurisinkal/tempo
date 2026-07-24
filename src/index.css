@@ -1,0 +1,68 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", "SF Pro Display", "SF Pro Text", system-ui, sans-serif;
+  --color-ink: #0b0e11;
+  --color-panel: #12171b;
+  --color-panel-2: #171d22;
+  --color-line: #253039;
+  --color-mint: #b8f66b;
+  --color-mint-dim: #8fc44e;
+  --color-muted: #89969f;
+  --color-uk: #77a7ff;
+  --color-apac: #f5bd4f;
+  --color-us: #ba92ff;
+  --color-transition: #55d6be;
+}
+
+:root {
+  color-scheme: dark;
+  font-family: var(--font-sans);
+  background: #0b0e11;
+  color: #f5f7f8;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; min-height: 100dvh; background: #0b0e11; }
+button, input, select { font: inherit; }
+button { cursor: pointer; }
+input, select {
+  color-scheme: dark;
+  border: 1px solid #2b363d;
+  background: #11171b;
+  color: #f5f7f8;
+  border-radius: .75rem;
+  padding: .75rem .85rem;
+  outline: none;
+}
+input:focus, select:focus { border-color: #b8f66b; box-shadow: 0 0 0 3px #b8f66b1a; }
+
+.safe-top { padding-top: max(1rem, env(safe-area-inset-top)); }
+.safe-bottom { padding-bottom: max(.75rem, env(safe-area-inset-bottom)); }
+.noise {
+  background-image: radial-gradient(circle at 20% 0%, #243027 0, transparent 32%),
+    radial-gradient(circle at 90% 90%, #181e23 0, transparent 40%);
+}
+.card { border: 1px solid #253039; background: #12171b; border-radius: 1.25rem; }
+.card-hover { transition: transform .18s ease, border-color .18s ease; }
+.card-hover:hover { transform: translateY(-1px); border-color: #3b4a54; }
+.eyebrow { color: #89969f; font-size: .68rem; line-height: 1; letter-spacing: .13em; text-transform: uppercase; font-weight: 700; }
+.tabular { font-variant-numeric: tabular-nums; }
+.hide-scrollbar::-webkit-scrollbar { display: none; }
+.hide-scrollbar { scrollbar-width: none; }
+.progress-ring { transform: rotate(-90deg); transform-origin: 50% 50%; }
+.timeline-line::before {
+  content: "";
+  position: absolute;
+  left: 1.2rem;
+  top: 2.5rem;
+  bottom: -1rem;
+  width: 1px;
+  background: #253039;
+}
+.timeline-line:last-child::before { display: none; }
+.fade-in { animation: fade-in .28s ease-out; }
+@keyframes fade-in { from { opacity: 0; transform: translateY(5px); } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
