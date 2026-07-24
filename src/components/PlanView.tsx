@@ -1,9 +1,9 @@
 import { addMonths, endOfMonth, format, getDay, startOfMonth } from 'date-fns'
-import { Bell, CalendarClock, CalendarPlus, Check, Cloud, Info, LogOut, MapPin, Plus, RefreshCw, Trash2, WifiOff } from 'lucide-react'
+import { Bell, CalendarClock, CalendarPlus, Check, Cloud, Info, KeyRound, LogIn, LogOut, MapPin, Plus, RefreshCw, Trash2, UserRound, WifiOff } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { changeCloudPassword, getCloudSession, setupCloudAccount, signInToCloud, signOutOfCloud, type CloudSession } from '../lib/cloud'
 import { getMeta, setMeta } from '../lib/db'
 import { defaultReminderPreferences } from '../lib/notifications'
-import { hasSupabaseConfig, supabase } from '../lib/supabase'
 import { flushSyncQueue } from '../lib/sync'
 import type { ReminderEventType, ReminderPreferences, ShiftBlock, ShiftType } from '../lib/types'
 
@@ -42,8 +42,13 @@ export function PlanView({
   const [officeDays, setOfficeDays] = useState<number[]>([2, 4])
   const [daysOff, setDaysOff] = useState<number[]>([])
   const [shiftMessage, setShiftMessage] = useState('')
-  const [email, setEmail] = useState('')
-  const [signedInEmail, setSignedInEmail] = useState('')
+  const [username, setUsername] = useState('akhil')
+  const [password, setPassword] = useState('')
+  const [setupKey, setSetupKey] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [authBusy, setAuthBusy] = useState(false)
+  const [cloudSession, setCloudSession] = useState<CloudSession>({ serverReady: false, configured: false, authenticated: false })
+  const [cloudChecked, setCloudChecked] = useState(false)
   const [authMessage, setAuthMessage] = useState('')
   const [reminderMessage, setReminderMessage] = useState('')
   const [reminders, setReminders] = useState<ReminderPreferences>(defaultReminderPreferences)
@@ -65,13 +70,10 @@ export function PlanView({
   }, [])
 
   useEffect(() => {
-    if (!supabase) return
-    const client = supabase
-    void client.auth.getSession().then(({ data }) => setSignedInEmail(data.session?.user.email ?? ''))
-    const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {
-      setSignedInEmail(session?.user.email ?? '')
+    void getCloudSession().then((session) => {
+      setCloudSession(session)
+      setCloudChecked(true)
     })
-    return () => subscription.unsubscribe()
   }, [])
 
   const updateReminders = (next: ReminderPreferences) => {
@@ -126,10 +128,67 @@ export function PlanView({
     }
   }
 
-  const magicLink = async () => {
-    if (!supabase || !email) return
-    const { error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: window.location.origin } })
-    setAuthMessage(error ? error.message : 'Check your email for the sign-in link.')
+  const signIn = async () => {
+    if (authBusy) return
+    if (username.trim().toLowerCase() !== 'akhil' || !password) {
+      setAuthMessage('The username or password is incorrect.')
+      return
+    }
+    setAuthBusy(true)
+    setAuthMessage('')
+    try {
+      const session = await signInToCloud(username, password)
+      setCloudSession(session)
+      setPassword('')
+      setAuthMessage('Signed in. Tempo will sync automatically.')
+      void flushSyncQueue()
+    } catch (error) {
+      setAuthMessage(error instanceof Error ? error.message : 'The username or password is incorrect.')
+    } finally {
+      setAuthBusy(false)
+    }
+  }
+
+  const createCloudAccount = async () => {
+    if (authBusy) return
+    if (newPassword.length < 8) {
+      setAuthMessage('Use at least 8 characters for your password.')
+      return
+    }
+    setAuthBusy(true)
+    setAuthMessage('')
+    try {
+      const session = await setupCloudAccount(newPassword, setupKey)
+      setCloudSession(session)
+      setNewPassword('')
+      setSetupKey('')
+      setAuthMessage('Private cloud account created. Tempo is ready to sync.')
+      void flushSyncQueue()
+    } catch (error) {
+      setAuthMessage(error instanceof Error ? error.message : 'The account could not be created.')
+    } finally {
+      setAuthBusy(false)
+    }
+  }
+
+  const setCloudPassword = async () => {
+    if (authBusy) return
+    if (newPassword.length < 8) {
+      setAuthMessage('Use at least 8 characters for your password.')
+      return
+    }
+    setAuthBusy(true)
+    setAuthMessage('')
+    try {
+      const session = await changeCloudPassword(newPassword)
+      setCloudSession(session)
+      setNewPassword('')
+      setAuthMessage('Password changed. Other devices will need the new password.')
+    } catch (error) {
+      setAuthMessage(error instanceof Error ? error.message : 'The password could not be changed.')
+    } finally {
+      setAuthBusy(false)
+    }
   }
 
   const syncNow = async () => {
@@ -139,9 +198,13 @@ export function PlanView({
   }
 
   const signOut = async () => {
-    if (!supabase) return
-    const { error } = await supabase.auth.signOut()
-    setAuthMessage(error ? error.message : 'Signed out. Your local timeline is still available.')
+    try {
+      const session = await signOutOfCloud()
+      setCloudSession(session)
+      setAuthMessage('Signed out. Your local timeline is still available.')
+    } catch (error) {
+      setAuthMessage(error instanceof Error ? error.message : 'Tempo could not sign out.')
+    }
   }
 
   const enableNotifications = async () => {
@@ -210,10 +273,46 @@ export function PlanView({
           </section>
 
           <section className="card p-5 lg:p-6">
-            <div className="flex items-center gap-3"><Cloud size={18} className="text-mint" /><div className="min-w-0"><div className="text-sm font-medium">Cloud backup</div><div className="mt-1 truncate text-xs text-muted">{signedInEmail ? `Signed in as ${signedInEmail}` : hasSupabaseConfig ? 'Ready to connect' : 'Optional · local mode is fully functional'}</div></div></div>
-            {hasSupabaseConfig && !signedInEmail && <div className="mt-4 flex gap-2"><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" className="min-w-0 flex-1 text-sm" /><button onClick={() => void magicLink()} className="rounded-xl bg-white px-4 text-xs font-semibold text-ink">Email link</button></div>}
-            {signedInEmail && <div className="mt-4 grid grid-cols-2 gap-2"><button onClick={() => void syncNow()} className="flex items-center justify-center gap-2 rounded-xl bg-mint px-3 py-2.5 text-xs font-semibold text-ink"><RefreshCw size={14} />Sync now</button><button onClick={() => void signOut()} className="flex items-center justify-center gap-2 rounded-xl border border-line px-3 py-2.5 text-xs text-muted"><LogOut size={14} />Sign out</button></div>}
-            {!hasSupabaseConfig && <div className="mt-4 flex items-start gap-2 rounded-xl bg-panel-2 p-3 text-xs leading-5 text-muted"><WifiOff size={15} className="mt-0.5 shrink-0" />Add the two Vite environment variables to enable background sync. Your local timeline is unaffected.</div>}
+            <div className="flex items-center gap-3"><Cloud size={18} className="text-mint" /><div className="min-w-0"><div className="text-sm font-medium">Cloud sync</div><div className="mt-1 truncate text-xs text-muted">{cloudSession.authenticated ? 'Connected as akhil' : cloudSession.serverReady ? cloudSession.configured ? 'Sign in only when you want to sync' : 'Create your private account once' : cloudChecked ? 'Cloud server setup is pending' : 'Checking cloud connection…'}</div></div></div>
+            {cloudSession.serverReady && cloudSession.configured && !cloudSession.authenticated && (
+              <form className="mt-5 space-y-3" onSubmit={(event) => { event.preventDefault(); void signIn() }}>
+                <label className="block text-[10px] uppercase tracking-[0.16em] text-muted">
+                  Username
+                  <span className="mt-2 flex items-center gap-2 rounded-xl border border-line bg-panel-2 px-3">
+                    <UserRound size={15} className="shrink-0 text-muted" />
+                    <input aria-label="Username" autoCapitalize="none" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} className="min-w-0 flex-1 border-0 !bg-transparent !px-0 text-sm normal-case tracking-normal text-white outline-none" />
+                  </span>
+                </label>
+                <label className="block text-[10px] uppercase tracking-[0.16em] text-muted">
+                  Password
+                  <span className="mt-2 flex items-center gap-2 rounded-xl border border-line bg-panel-2 px-3">
+                    <KeyRound size={15} className="shrink-0 text-muted" />
+                    <input aria-label="Password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} className="min-w-0 flex-1 border-0 !bg-transparent !px-0 text-sm normal-case tracking-normal text-white outline-none" />
+                  </span>
+                </label>
+                <button type="submit" disabled={authBusy || !username.trim() || !password} className="flex w-full items-center justify-center gap-2 rounded-xl bg-mint px-4 py-3 text-xs font-semibold text-ink disabled:opacity-40"><LogIn size={15} />{authBusy ? 'Signing in…' : 'Sign in and sync'}</button>
+                <p className="text-[10px] leading-4 text-muted">Your timeline remains available on this device when signed out or offline.</p>
+              </form>
+            )}
+            {cloudSession.serverReady && !cloudSession.configured && (
+              <div className="mt-5 space-y-3">
+                <div className="rounded-xl border border-mint/20 bg-mint/5 p-3 text-xs leading-5 text-[#a9c8bf]">Create the only Tempo cloud account. The password is hashed on the server and never stored in readable form.</div>
+                <label className="block text-[10px] uppercase tracking-[0.16em] text-muted">Username<input value="akhil" readOnly className="mt-2 w-full text-sm text-white opacity-70" /></label>
+                <label className="block text-[10px] uppercase tracking-[0.16em] text-muted">Setup key<input type="password" autoComplete="off" value={setupKey} onChange={(event) => setSetupKey(event.target.value)} className="mt-2 w-full text-sm normal-case tracking-normal" /></label>
+                <label className="block text-[10px] uppercase tracking-[0.16em] text-muted">Choose password<input type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} className="mt-2 w-full text-sm normal-case tracking-normal" /></label>
+                <button disabled={authBusy || !setupKey || newPassword.length < 8} onClick={() => void createCloudAccount()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-mint px-4 py-3 text-xs font-semibold text-ink disabled:opacity-40"><KeyRound size={15} />{authBusy ? 'Creating…' : 'Create private account'}</button>
+              </div>
+            )}
+            {cloudSession.authenticated && (
+              <div className="mt-4 space-y-3">
+                <div className="grid grid-cols-2 gap-2"><button onClick={() => void syncNow()} className="flex items-center justify-center gap-2 rounded-xl bg-mint px-3 py-2.5 text-xs font-semibold text-ink"><RefreshCw size={14} />Sync now</button><button onClick={() => void signOut()} className="flex items-center justify-center gap-2 rounded-xl border border-line px-3 py-2.5 text-xs text-muted"><LogOut size={14} />Sign out</button></div>
+                <div className="rounded-xl border border-line bg-panel-2 p-3">
+                  <label className="text-[10px] uppercase tracking-[0.16em] text-muted">Change password</label>
+                  <div className="mt-2 flex gap-2"><input aria-label="New password" type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void setCloudPassword() }} placeholder="At least 8 characters" className="min-w-0 flex-1 text-sm" /><button disabled={authBusy || newPassword.length < 8} onClick={() => void setCloudPassword()} className="rounded-xl bg-white px-3 text-xs font-semibold text-ink disabled:opacity-40">Save</button></div>
+                </div>
+              </div>
+            )}
+            {cloudChecked && !cloudSession.serverReady && <div className="mt-4 flex items-start gap-2 rounded-xl bg-panel-2 p-3 text-xs leading-5 text-muted"><WifiOff size={15} className="mt-0.5 shrink-0" />The fresh cloud database is not connected yet. Your local timeline is unaffected.</div>}
             {authMessage && <p className="mt-3 text-xs text-mint">{authMessage}</p>}
           </section>
 

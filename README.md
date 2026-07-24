@@ -1,167 +1,84 @@
-# Tempo — offline-first shift health
+# Tempo — offline-first shift timeline
 
-Tempo is a mobile-first PWA for sleep, meals, training, and recovery around rotating
-UK, APAC, and US shifts. The browser database is the source of truth: every screen
-reads from IndexedDB and every mutation commits the record and its queue item in one
-local transaction. Supabase is a background backup/reconciliation target.
+Tempo is a mobile-first PWA that builds sleep, meal, workout, commute, and work
+timelines around rotating UK, APAC, and US shifts. IndexedDB is the source of truth:
+the app remains usable without an account, internet connection, or cloud server.
 
-## 1. Run locally
+Cloud sync is an optional background backup. It uses Tempo's same-origin Vercel
+Functions, a private username/password account, and Postgres. Supabase is not used.
+
+## Local app
 
 Requirements: Node.js 20+.
 
 ```bash
 npm install
-cp .env.example .env.local
 npm run dev
 ```
 
-The app works without Supabase. Open the URL Vite prints, go to **Shift plan**, add
-a range, then select **Today**. To test the production PWA locally:
-
-```bash
-npm run build
-npm run preview
-```
-
-Project structure:
+Vite displays and edits local schedules. Vercel Functions and cloud login require
+either the deployed environment or `vercel dev`.
 
 ```text
-src/lib/db.ts             IndexedDB schema + atomic local mutation/queue writes
-src/lib/sync.ts           30-second, reconnect, push and pull reconciliation
-src/lib/templates.ts      Shift templates + 2–3 day transition generation
-src/sw.ts                 App-shell cache + Background Sync REST flush
-src/components/           Today, plan, calendar, insights and app chrome
-supabase/schema.sql       Tables, indexes, LWW trigger, grants and RLS
-public/icons/             Standard and maskable PWA icons
+src/lib/db.ts       IndexedDB records and atomic sync-queue writes
+src/lib/sync.ts     Reconnect, periodic, push, and pull reconciliation
+src/lib/cloud.ts    Same-origin account/session client
+src/lib/templates.ts
+                    Shift templates and transition generation
+src/sw.ts           Offline app shell and Background Sync
+api/auth.ts         Private account and session endpoints
+api/sync.ts         Authenticated sync endpoints
+server/             Password hashing, cookies, and database access
 ```
 
-Run `npm test` to verify that a record and its sync operation commit together, an
-offline delete queues a remote delete, selected office weekdays are respected, and
-transition days retain four meals.
+## Fresh cloud setup
 
-## 2. Supabase schema and Auth
+Tempo uses a fresh Postgres database. No existing Supabase account or records are
+imported.
 
-1. In the Supabase Dashboard, open **SQL Editor → New query**. Paste and run all of
-   [`supabase/schema.sql`](supabase/schema.sql).
-2. Open **Authentication → Providers → Email**. Leave Email enabled. Magic Link
-   needs no social provider or password UI.
-3. Open **Authentication → URL Configuration**. Set the Site URL to the deployed
-   URL. Add `http://localhost:5173/**` while developing.
-4. Use the project's **Connect** dialog for the Project URL and publishable key.
-   They are also under **Project Settings → API Keys**. Older projects can use the
-   legacy `anon` key. Never use a secret or `service_role` key in this app.
-5. Create `.env.local`:
+1. In the Vercel project, open **Storage** and add a free Neon Postgres integration.
+   Connect it to the Tempo project. Vercel supplies `DATABASE_URL`.
+2. Add a long random server-side environment variable named
+   `TEMPO_SETUP_SECRET`.
+3. Redeploy Tempo.
+4. Open **Shift plan → Cloud sync**. Enter the setup key and privately choose the
+   password for username `akhil`.
+5. After the first account is created, the setup form permanently becomes the login
+   form. Other devices need only `akhil` and the password.
 
-```bash
-VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
-VITE_SUPABASE_ANON_KEY=YOUR_PUBLISHABLE_OR_ANON_KEY
-```
+Neither server environment variable uses the `VITE_` prefix, so neither is included
+in browser JavaScript.
 
-Restart Vite. In **Shift plan → Cloud backup**, enter your email and tap **Sign
-in**. The Auth session is stored in IndexedDB, not localStorage.
+The API creates its tables automatically:
 
-Supabase's publishable/anon key is intentionally public; RLS and the signed-in
-user's JWT protect rows. See the current [Supabase API-key
-guide](https://supabase.com/docs/guides/getting-started/api-keys) and [Auth
-overview](https://supabase.com/docs/guides/auth).
+- `tempo_users`: username plus scrypt-derived password material
+- `tempo_sessions`: hashes of random, expiring session tokens
+- `tempo_records`: shift blocks and daily schedules, including delete tombstones
+- `tempo_login_attempts`: short-lived per-network login throttling
 
-## 3. Offline and sync behavior
+The browser receives only an HTTP-only, Secure, SameSite session cookie. There is no
+public registration path; account creation requires the setup secret and works only
+while the users table is empty.
 
-- `localUpsert` and `localDelete` never await the network. Each opens one IndexedDB
-  transaction spanning the target table and `syncQueue`.
-- Active schedule states expose a flexible event logger. A log can use the current
-  time, scheduled time, or any backfilled date/time; generic event entries are kept
-  in `daily_logs.event_logs` and wake, sleep, meal, and workout entries also update
-  their dedicated tracking fields.
-- Overnight events retain their shift-day owner. For example, a US shift that starts
-  Friday and is completed at 06:55 Saturday remains in Friday's daily log while its
-  `occurred_at` value records the real Saturday timestamp.
-- Logging is optional. Manual, daily, and suggested weekly review rhythms are stored
-  in IndexedDB; daily/weekly review notifications are scheduled when notification
-  permission is available.
-- Chrome/Android registers a `tempo-sync` Background Sync task. The service worker
-  can POST/DELETE queued records directly through Supabase REST using the user's
-  IndexedDB-held session.
-- All browsers also flush on `online`, on launch, and every 30 seconds while open.
-  Failed records remain queued with exponential backoff.
-- Pull sync requests rows newer than the local `last_synced_at`, then merges only
-  when the remote `updated_at` is newer.
-- The SQL `keep_newest_write` trigger turns an older remote upsert into a no-op,
-  providing last-write-wins across devices.
-- Deletes are physical remote deletes. This is appropriate for the stated
-  single-user/low-concurrency use case; add tombstones if simultaneous multi-device
-  editing becomes a real requirement.
+## Offline and sync behavior
 
-If the schema was installed before flexible event logging was added, run
-[`supabase/schema.sql`](supabase/schema.sql) again. Its `add column if not exists`
-statement safely adds `daily_logs.event_logs`.
+- Every schedule change commits locally and enters `syncQueue` in the same
+  IndexedDB transaction.
+- UI reads and writes never wait for the network.
+- Signed-in clients flush on launch, reconnect, a supported Background Sync event,
+  and approximately every 30 seconds while open.
+- Remote records and deletions use last-write-wins timestamps.
+- iOS does not provide reliable Background Sync after a PWA is force-closed. Queued
+  changes remain local and upload the next time Tempo opens online.
+- Signing out never removes the device's local timeline.
 
-## 4. PWA and deployment
+## Vercel deployment
 
-The generated manifest includes 192/512 standard and maskable PNGs, standalone
-display, theme/background colors, and `/` scope. The injected service worker
-pre-caches the compiled app shell, uses network-first navigation with a 3-second
-timeout, stale-while-revalidate for code/CSS, and cache-first images.
+1. Import the repository into Vercel using the Vite preset.
+2. Build command: `npm run build`; output directory: `dist`.
+3. Connect Neon and add `TEMPO_SETUP_SECRET`.
+4. Deploy over HTTPS.
 
-### Vercel
-
-1. Push the repository to GitHub and import it at Vercel.
-2. Framework preset: **Vite**. Build command: `npm run build`. Output: `dist`.
-3. Add the two `VITE_SUPABASE_*` environment variables.
-4. Deploy, then add the deployed URL to Supabase Auth URL Configuration.
-
-### Netlify
-
-1. Import the GitHub repository.
-2. Build command: `npm run build`. Publish directory: `dist`.
-3. Add the two environment variables and deploy.
-4. Add the deployed URL to Supabase Auth URL Configuration.
-
-Both provide HTTPS, which service workers, notifications, and installability need.
-Free-tier/account requirements can change; confirm them on the provider's signup
-screen.
-
-## 5. iPhone/iPad and notification reality
-
-Verified against current platform documentation in July 2026:
-
-- Offline app launch, IndexedDB reads/writes, app-shell caching, standalone display,
-  and reconnect sync while the app is open work on iOS Safari/Home Screen.
-- Safari still does not implement the Background Sync API. Tempo therefore flushes
-  at launch, reconnect, and every 30 seconds while open. If the app is force-closed
-  while offline, queued data stays safe and syncs the next time Tempo opens online.
-  Background Sync is still a limited-availability API ([MDN](https://developer.mozilla.org/en-US/docs/Web/API/Background_Synchronization_API);
-  [open WebKit issue](https://bugs.webkit.org/show_bug.cgi?id=201866)).
-- Web Push is available on iOS/iPadOS 16.4+ only for a web app added to the Home
-  Screen, and permission must follow a direct tap. Apple documents this in [Web Push
-  for Web Apps on iOS and iPadOS](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/).
-- The included reminders use in-app timers and the service worker notification API.
-  Wake, meals, gym, shift start, commute, wind-down, and sleep can be enabled
-  independently, with a configurable lead time. Logged or skipped events are not
-  reminded again. Overnight reminders link back to the day on which that shift
-  started.
-- These device reminders fire while Tempo remains alive, but browsers do not offer a reliable,
-  cross-platform exact-time local notification trigger after force-closing a PWA.
-  Reliable closed-app reminders require a small server-side Web Push scheduler and a
-  push subscription flow. The service worker can receive Web Push payloads, but a
-  subscription endpoint and server-side scheduler still need to be deployed before
-  closed-app delivery can be promised.
-
-On iPhone/iPad, install using **Safari → Share → Add to Home Screen**, then launch
-from the icon before tapping **Enable** under Schedule reminders.
-
-## 6. Post-install test checklist
-
-1. Add one UK or APAC block and pick two office weekdays. Confirm office commute
-   events and the 45-minute UK office workout.
-2. Switch to airplane mode. Reload/force-close/reopen from the Home Screen. Open
-   Today, check meals, mark training, edit a timeline time, and change dates.
-3. Restore connectivity. The header should move from **Offline safe** through
-   **Syncing** to **Synced**. Verify rows in Supabase Table Editor.
-4. Force-close after an offline edit. On Chrome/Android, Background Sync may upload
-   without reopening. On iOS, reopen Tempo once online.
-5. Clear only the browser cache (not site data) and confirm records remain. Then
-   inspect whether the browser granted persistent storage in DevTools.
-6. Android: install from Chrome and test foreground reminders plus a Background Sync
-   recovery. iOS: install first, request notifications from the in-app button, and
-   expect the limitations listed above.
+On iPhone, install with **Safari → Share → Add to Home Screen**. The installed PWA
+has its own authenticated session, so sign in once inside the installed app. The
+username/password flow does not open another browser tab.

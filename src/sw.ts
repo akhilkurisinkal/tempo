@@ -62,12 +62,10 @@ self.addEventListener('push', (event) => {
 })
 
 const DB_NAME = 'tempo-shift-health'
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL
-const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY
 
 function openTempoDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1)
+    const request = indexedDB.open(DB_NAME)
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)
   })
@@ -81,14 +79,6 @@ function readAll(db: IDBDatabase, store: string): Promise<Record<string, unknown
   })
 }
 
-function readMeta(db: IDBDatabase, key: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const request = db.transaction('meta').objectStore('meta').get(key)
-    request.onsuccess = () => resolve(request.result?.value ?? '')
-    request.onerror = () => reject(request.error)
-  })
-}
-
 function deleteQueued(db: IDBDatabase, id: IDBValidKey): Promise<void> {
   return new Promise((resolve, reject) => {
     const request = db.transaction('syncQueue', 'readwrite').objectStore('syncQueue').delete(id)
@@ -98,30 +88,24 @@ function deleteQueued(db: IDBDatabase, id: IDBValidKey): Promise<void> {
 }
 
 async function flushQueueFromWorker() {
-  if (!SUPABASE_URL || !SUPABASE_KEY) return notifyClients()
   const db = await openTempoDB()
-  const token = await readMeta(db, 'supabase_access_token')
-  if (!token) return notifyClients()
   const queue = await readAll(db, 'syncQueue')
-  for (const item of queue) {
-    const table = String(item.table)
-    const recordId = String(item.record_id)
-    const isDelete = item.operation === 'delete'
-    const response = await fetch(
-      `${SUPABASE_URL}/rest/v1/${table}${isDelete ? `?id=eq.${encodeURIComponent(recordId)}` : ''}`,
-      {
-        method: isDelete ? 'DELETE' : 'POST',
-        headers: {
-          apikey: SUPABASE_KEY,
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-          Prefer: isDelete ? 'return=minimal' : 'resolution=merge-duplicates,return=minimal',
-        },
-        body: isDelete ? undefined : JSON.stringify(item.payload),
-      },
-    )
-    if (!response.ok) throw new Error(`Background sync failed: ${response.status}`)
-    await deleteQueued(db, item.id as IDBValidKey)
+  if (!queue.length) {
+    db.close()
+    return notifyClients()
+  }
+  const response = await fetch('/api/sync', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ operations: queue }),
+  })
+  if (response.ok) {
+    for (const item of queue) {
+      await deleteQueued(db, item.id as IDBValidKey)
+    }
+  } else if (response.status !== 401 && response.status !== 503) {
+    throw new Error(`Background sync failed: ${response.status}`)
   }
   db.close()
   await notifyClients()

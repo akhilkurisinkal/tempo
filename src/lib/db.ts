@@ -121,6 +121,10 @@ export async function mergeRemote<T extends BaseRecord>(table: SyncTable, remote
   }
 }
 
+export async function removeRemote(table: SyncTable, id: string) {
+  await (await getDB()).delete(table, id)
+}
+
 export async function getAll<T>(table: SyncTable): Promise<T[]> {
   return (await getDB()).getAll(table) as Promise<T[]>
 }
