@@ -278,16 +278,16 @@ export function PlanView({
               <form className="mt-5 space-y-3" onSubmit={(event) => { event.preventDefault(); void signIn() }}>
                 <label className="block text-[10px] uppercase tracking-[0.16em] text-muted">
                   Username
-                  <span className="mt-2 flex items-center gap-2 rounded-xl border border-line bg-panel-2 px-3">
-                    <UserRound size={15} className="shrink-0 text-muted" />
-                    <input aria-label="Username" autoCapitalize="none" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} className="min-w-0 flex-1 border-0 !bg-transparent !px-0 text-sm normal-case tracking-normal text-white outline-none" />
+                  <span className="relative mt-2 block">
+                    <UserRound size={15} className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-muted" />
+                    <input aria-label="Username" autoCapitalize="none" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} className="block w-full min-w-0 !pl-10 text-base normal-case tracking-normal sm:text-sm" />
                   </span>
                 </label>
                 <label className="block text-[10px] uppercase tracking-[0.16em] text-muted">
                   Password
-                  <span className="mt-2 flex items-center gap-2 rounded-xl border border-line bg-panel-2 px-3">
-                    <KeyRound size={15} className="shrink-0 text-muted" />
-                    <input aria-label="Password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} className="min-w-0 flex-1 border-0 !bg-transparent !px-0 text-sm normal-case tracking-normal text-white outline-none" />
+                  <span className="relative mt-2 block">
+                    <KeyRound size={15} className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-muted" />
+                    <input aria-label="Password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} className="block w-full min-w-0 !pl-10 text-base normal-case tracking-normal sm:text-sm" />
                   </span>
                 </label>
                 <button type="submit" disabled={authBusy || !username.trim() || !password} className="flex w-full items-center justify-center gap-2 rounded-xl bg-mint px-4 py-3 text-xs font-semibold text-ink disabled:opacity-40"><LogIn size={15} />{authBusy ? 'Signing in…' : 'Sign in and sync'}</button>
