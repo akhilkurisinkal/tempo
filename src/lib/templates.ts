@@ -151,15 +151,20 @@ export function generateSchedules(blocks: ShiftBlock[]): DailySchedule[] {
 
     eachDayOfInterval({ start: parseISO(block.start_date), end: parseISO(block.end_date) }).forEach((day) => {
       const date = format(day, 'yyyy-MM-dd')
+      const isDayOff = (block.days_off_weekdays ?? []).includes(getDay(day))
       const mode: WorkMode =
-        block.shift_type !== 'US' && block.office_weekdays.includes(getDay(day)) ? 'OFFICE' : 'WFH'
+        !isDayOff && block.shift_type !== 'US' && block.office_weekdays.includes(getDay(day)) ? 'OFFICE' : 'WFH'
+      const events = templateFor(block.shift_type, mode)
       schedules.push({
         id: crypto.randomUUID(),
         date,
         shift_type: block.shift_type,
         work_mode: mode,
-        events: templateFor(block.shift_type, mode),
+        events: isDayOff
+          ? events.filter((item) => item.type !== 'work' && item.type !== 'commute')
+          : events,
         is_transition: false,
+        is_day_off: isDayOff,
         edited: false,
         updated_at: new Date().toISOString(),
       })

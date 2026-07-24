@@ -39,25 +39,35 @@ interface TempoDB extends DBSchema {
 let database: Promise<IDBPDatabase<TempoDB>> | undefined
 
 export function getDB() {
-  database ??= openDB<TempoDB>('tempo-shift-health', 1, {
+  database ??= openDB<TempoDB>('tempo-shift-health', 6, {
     upgrade(db) {
-      const blocks = db.createObjectStore('shift_blocks', { keyPath: 'id' })
-      blocks.createIndex('by-start', 'start_date')
-      blocks.createIndex('by-updated', 'updated_at')
+      if (!db.objectStoreNames.contains('shift_blocks')) {
+        const blocks = db.createObjectStore('shift_blocks', { keyPath: 'id' })
+        blocks.createIndex('by-start', 'start_date')
+        blocks.createIndex('by-updated', 'updated_at')
+      }
 
-      const schedules = db.createObjectStore('daily_schedules', { keyPath: 'id' })
-      schedules.createIndex('by-date', 'date', { unique: true })
-      schedules.createIndex('by-updated', 'updated_at')
+      if (!db.objectStoreNames.contains('daily_schedules')) {
+        const schedules = db.createObjectStore('daily_schedules', { keyPath: 'id' })
+        schedules.createIndex('by-date', 'date', { unique: true })
+        schedules.createIndex('by-updated', 'updated_at')
+      }
 
-      const logs = db.createObjectStore('daily_logs', { keyPath: 'id' })
-      logs.createIndex('by-date', 'date', { unique: true })
-      logs.createIndex('by-updated', 'updated_at')
+      if (!db.objectStoreNames.contains('daily_logs')) {
+        const logs = db.createObjectStore('daily_logs', { keyPath: 'id' })
+        logs.createIndex('by-date', 'date', { unique: true })
+        logs.createIndex('by-updated', 'updated_at')
+      }
 
-      const queue = db.createObjectStore('syncQueue', { keyPath: 'id', autoIncrement: true })
-      queue.createIndex('by-queued', 'queued_at')
-      queue.createIndex('by-record', 'record_id')
+      if (!db.objectStoreNames.contains('syncQueue')) {
+        const queue = db.createObjectStore('syncQueue', { keyPath: 'id', autoIncrement: true })
+        queue.createIndex('by-queued', 'queued_at')
+        queue.createIndex('by-record', 'record_id')
+      }
 
-      db.createObjectStore('meta', { keyPath: 'key' })
+      if (!db.objectStoreNames.contains('meta')) {
+        db.createObjectStore('meta', { keyPath: 'key' })
+      }
     },
   })
   return database

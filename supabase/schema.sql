@@ -11,6 +11,7 @@ create table if not exists public.shift_blocks (
   end_date date not null,
   shift_type text not null check (shift_type in ('UK', 'APAC', 'US')),
   office_weekdays integer[] not null default '{}',
+  days_off_weekdays integer[] not null default '{}',
   updated_at timestamptz not null default now(),
   constraint valid_shift_block_dates check (end_date >= start_date)
 );
@@ -23,6 +24,7 @@ create table if not exists public.daily_schedules (
   work_mode text not null check (work_mode in ('WFH', 'OFFICE')),
   events jsonb not null default '[]'::jsonb,
   is_transition boolean not null default false,
+  is_day_off boolean not null default false,
   transition_from text check (transition_from in ('UK', 'APAC', 'US')),
   transition_to text check (transition_to in ('UK', 'APAC', 'US')),
   edited boolean not null default false,
@@ -48,6 +50,12 @@ create table if not exists public.daily_logs (
 
 alter table public.daily_logs
   add column if not exists event_logs jsonb not null default '{}'::jsonb;
+
+alter table public.shift_blocks
+  add column if not exists days_off_weekdays integer[] not null default '{}';
+
+alter table public.daily_schedules
+  add column if not exists is_day_off boolean not null default false;
 
 create index if not exists shift_blocks_user_updated_idx
   on public.shift_blocks (user_id, updated_at);

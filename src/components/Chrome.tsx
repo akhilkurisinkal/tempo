@@ -1,14 +1,13 @@
-import { BarChart3, CalendarDays, LayoutDashboard, MoonStar, Radio, Settings2 } from 'lucide-react'
+import { CalendarDays, LayoutDashboard, MoonStar, Radio, Settings2 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { SyncStatus } from '../lib/sync'
 
-export type View = 'today' | 'plan' | 'calendar' | 'insights'
+export type View = 'today' | 'plan' | 'calendar'
 
 const nav = [
   { id: 'today' as const, label: 'Today', icon: LayoutDashboard },
   { id: 'plan' as const, label: 'Shift plan', icon: Settings2 },
   { id: 'calendar' as const, label: 'Calendar', icon: CalendarDays },
-  { id: 'insights' as const, label: 'Insights', icon: BarChart3 },
 ]
 
 export function Chrome({
@@ -28,7 +27,7 @@ export function Chrome({
       <aside className="hidden border-r border-line bg-[#0d1114]/90 px-5 py-7 lg:flex lg:h-dvh lg:flex-col lg:sticky lg:top-0">
         <div className="flex items-center gap-3 px-2">
           <div className="grid size-10 place-items-center rounded-xl bg-mint text-ink"><MoonStar size={20} strokeWidth={2.4} /></div>
-          <div><div className="text-lg font-semibold tracking-tight">Tempo</div><div className="eyebrow mt-1">Shift health</div></div>
+          <div><div className="text-lg font-semibold tracking-tight">Tempo</div><div className="eyebrow mt-1">Shift timeline</div></div>
         </div>
         <nav className="mt-10 space-y-2">
           {nav.map(({ id, label, icon: Icon }) => (
@@ -49,7 +48,7 @@ export function Chrome({
         </header>
         {children}
       </main>
-      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-50 grid grid-cols-4 border-t border-line bg-[#0d1114]/95 px-2 pt-2 backdrop-blur-xl lg:hidden">
+      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-50 grid grid-cols-3 border-t border-line bg-[#0d1114]/95 px-2 pt-2 backdrop-blur-xl lg:hidden">
         {nav.map(({ id, label, icon: Icon }) => (
           <button key={id} onClick={() => setView(id)} className={`flex flex-col items-center gap-1 rounded-xl py-1.5 text-[10px] ${view === id ? 'text-mint' : 'text-muted'}`}>
             <Icon size={20} strokeWidth={view === id ? 2.4 : 1.8} /><span>{label}</span>

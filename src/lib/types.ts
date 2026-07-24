@@ -27,6 +27,7 @@ export interface ShiftBlock extends BaseRecord {
   end_date: string
   shift_type: Exclude<ShiftType, 'TRANSITION'>
   office_weekdays: number[]
+  days_off_weekdays?: number[]
 }
 
 export interface ScheduleEvent {
@@ -44,6 +45,7 @@ export interface DailySchedule extends BaseRecord {
   work_mode: WorkMode
   events: ScheduleEvent[]
   is_transition: boolean
+  is_day_off?: boolean
   transition_from?: Exclude<ShiftType, 'TRANSITION'>
   transition_to?: Exclude<ShiftType, 'TRANSITION'>
   edited: boolean

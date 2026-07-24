@@ -20,6 +20,16 @@ describe('schedule generation', () => {
     expect(schedules.every((day) => day.events.filter((item) => item.type === 'meal').length === 4)).toBe(true)
   })
 
+  it('removes work and commute from weekly off days but keeps the health routine', () => {
+    const schedules = generateSchedules([block({ days_off_weekdays: [6, 0] })])
+    const daysOff = schedules.filter((schedule) => schedule.is_day_off)
+
+    expect(daysOff).toHaveLength(2)
+    expect(daysOff.every((day) => day.events.every((item) => item.type !== 'work' && item.type !== 'commute'))).toBe(true)
+    expect(daysOff.every((day) => day.events.filter((item) => item.type === 'meal').length === 4)).toBe(true)
+    expect(daysOff.every((day) => day.events.some((item) => item.type === 'sleep'))).toBe(true)
+  })
+
   it('fills a three-day gap between different shifts with transition days', () => {
     const schedules = generateSchedules([
       block({ end_date: '2026-08-03' }),
