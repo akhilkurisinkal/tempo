@@ -2,7 +2,7 @@ import { deleteQueueItem, getMeta, getQueue, mergeRemote, setMeta, updateQueueIt
 import { hasSupabaseConfig, supabase } from './supabase'
 import type { BaseRecord, SyncTable } from './types'
 
-const tables: SyncTable[] = ['shift_blocks', 'daily_schedules', 'daily_logs']
+const tables: SyncTable[] = ['shift_blocks', 'daily_schedules']
 let syncing = false
 
 export type SyncStatus = 'local-only' | 'offline' | 'syncing' | 'synced' | 'error'
@@ -16,16 +16,20 @@ export function subscribeToSync(listener: Listener) {
 }
 
 export async function flushSyncQueue() {
-  if (syncing || !navigator.onLine) return
+  if (syncing) return false
+  if (!navigator.onLine) {
+    emit('offline')
+    return false
+  }
   if (!hasSupabaseConfig || !supabase) {
     emit('local-only', (await getQueue()).length)
-    return
+    return false
   }
 
   const { data: sessionData } = await supabase.auth.getSession()
   if (!sessionData.session) {
     emit('local-only', (await getQueue()).length)
-    return
+    return false
   }
 
   syncing = true
@@ -33,6 +37,10 @@ export async function flushSyncQueue() {
   emit('syncing', queue.length)
   try {
     for (const item of queue) {
+      if (!(tables as string[]).includes(item.table)) {
+        if (item.id !== undefined) await deleteQueueItem(item.id)
+        continue
+      }
       if (item.attempts > 0) {
         const backoffMs = Math.min(60_000, 1000 * 2 ** item.attempts)
         if (Date.now() - Date.parse(item.queued_at) < backoffMs) continue
@@ -55,6 +63,10 @@ export async function flushSyncQueue() {
     await pullRemoteChanges()
     const pending = (await getQueue()).length
     emit(pending ? 'error' : 'synced', pending)
+    return pending === 0
+  } catch {
+    emit('error', (await getQueue()).length)
+    return false
   } finally {
     syncing = false
   }
@@ -65,7 +77,8 @@ export async function pullRemoteChanges() {
   const { data: sessionData } = await supabase.auth.getSession()
   if (!sessionData.session) return
 
-  const lastSync = (await getMeta('last_synced_at'))?.value ?? '1970-01-01T00:00:00.000Z'
+  const syncCursorKey = `last_synced_at:${sessionData.session.user.id}`
+  const lastSync = (await getMeta(syncCursorKey))?.value ?? '1970-01-01T00:00:00.000Z'
   let newest = lastSync
   for (const table of tables) {
     const { data, error } = await supabase
@@ -79,7 +92,7 @@ export async function pullRemoteChanges() {
       if (record.updated_at > newest) newest = record.updated_at
     }
   }
-  await setMeta('last_synced_at', newest)
+  await setMeta(syncCursorKey, newest)
   window.dispatchEvent(new CustomEvent('tempo:data-changed'))
 }
 
@@ -94,6 +107,9 @@ export function startSyncEngine() {
   navigator.serviceWorker?.addEventListener('message', (event) => {
     if (event.data?.type === 'TEMPO_SYNC_REQUEST') void flushSyncQueue()
   })
+  const authSubscription = supabase?.auth.onAuthStateChange((event) => {
+    if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') void flushSyncQueue()
+  }).data.subscription
   const interval = window.setInterval(() => {
     if (navigator.onLine) void flushSyncQueue()
   }, 30_000)
@@ -102,5 +118,6 @@ export function startSyncEngine() {
     window.removeEventListener('online', online)
     window.removeEventListener('offline', offline)
     window.clearInterval(interval)
+    authSubscription?.unsubscribe()
   }
 }

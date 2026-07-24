@@ -1,6 +1,6 @@
 export type ShiftType = 'UK' | 'APAC' | 'US' | 'TRANSITION'
 export type WorkMode = 'WFH' | 'OFFICE'
-export type SyncTable = 'shift_blocks' | 'daily_schedules' | 'daily_logs'
+export type SyncTable = 'shift_blocks' | 'daily_schedules'
 export type SyncOperation = 'upsert' | 'delete'
 export type LoggingFrequency = 'manual' | 'daily' | 'weekly'
 export type ReminderEventType = Exclude<ScheduleEvent['type'], 'custom'>

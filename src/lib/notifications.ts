@@ -1,6 +1,5 @@
 import { addDays, format, parseISO, subDays } from 'date-fns'
-import { getEventStatus } from './eventLogging'
-import type { DailyLog, DailySchedule, LoggingRhythm, ReminderEventType, ReminderPreferences, ScheduleEvent } from './types'
+import type { DailySchedule, LoggingRhythm, ReminderEventType, ReminderPreferences, ScheduleEvent } from './types'
 
 let timers: number[] = []
 let reviewTimer: number | undefined
@@ -50,7 +49,6 @@ const notificationCopy: Record<ReminderEventType, (event: ScheduleEvent, lead: n
 
 export function scheduleLocalReminders(
   schedules: DailySchedule[],
-  logs: DailyLog[],
   preferences: ReminderPreferences,
 ) {
   timers.forEach(window.clearTimeout)
@@ -64,11 +62,10 @@ export function scheduleLocalReminders(
     format(addDays(now, 1), 'yyyy-MM-dd'),
   ])
   for (const schedule of schedules.filter((item) => relevantDates.has(item.date))) {
-    const log = logs.find((item) => item.date === schedule.date)
     for (const { event, occursAt } of eventOccurrences(schedule)) {
       if (event.type === 'custom') continue
       const eventType: ReminderEventType = event.type
-      if (!preferences.eventTypes[eventType] || getEventStatus(log, event, schedule)) continue
+      if (!preferences.eventTypes[eventType]) continue
       const lead = eventType === 'wake' ? 0 : preferences.leadMinutes
       const remindAt = new Date(occursAt.getTime() - lead * 60_000)
       const delay = remindAt.getTime() - now.getTime()

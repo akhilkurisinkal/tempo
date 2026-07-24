@@ -1,9 +1,10 @@
 import { addMonths, endOfMonth, format, getDay, startOfMonth } from 'date-fns'
-import { Bell, CalendarClock, CalendarPlus, Check, Cloud, Info, MapPin, Plus, Trash2, WifiOff } from 'lucide-react'
+import { Bell, CalendarClock, CalendarPlus, Check, Cloud, Info, LogOut, MapPin, Plus, RefreshCw, Trash2, WifiOff } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { getMeta, setMeta } from '../lib/db'
 import { defaultReminderPreferences } from '../lib/notifications'
 import { hasSupabaseConfig, supabase } from '../lib/supabase'
+import { flushSyncQueue } from '../lib/sync'
 import type { ReminderEventType, ReminderPreferences, ShiftBlock, ShiftType } from '../lib/types'
 
 const weekdays = [
@@ -42,6 +43,7 @@ export function PlanView({
   const [daysOff, setDaysOff] = useState<number[]>([])
   const [shiftMessage, setShiftMessage] = useState('')
   const [email, setEmail] = useState('')
+  const [signedInEmail, setSignedInEmail] = useState('')
   const [authMessage, setAuthMessage] = useState('')
   const [reminderMessage, setReminderMessage] = useState('')
   const [reminders, setReminders] = useState<ReminderPreferences>(defaultReminderPreferences)
@@ -60,6 +62,16 @@ export function PlanView({
         setReminders(defaultReminderPreferences)
       }
     })
+  }, [])
+
+  useEffect(() => {
+    if (!supabase) return
+    const client = supabase
+    void client.auth.getSession().then(({ data }) => setSignedInEmail(data.session?.user.email ?? ''))
+    const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {
+      setSignedInEmail(session?.user.email ?? '')
+    })
+    return () => subscription.unsubscribe()
   }, [])
 
   const updateReminders = (next: ReminderPreferences) => {
@@ -118,6 +130,18 @@ export function PlanView({
     if (!supabase || !email) return
     const { error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: window.location.origin } })
     setAuthMessage(error ? error.message : 'Check your email for the sign-in link.')
+  }
+
+  const syncNow = async () => {
+    setAuthMessage('Syncing…')
+    const synced = await flushSyncQueue()
+    setAuthMessage(synced ? 'Cloud sync finished.' : 'Cloud sync is pending. Tempo will retry automatically.')
+  }
+
+  const signOut = async () => {
+    if (!supabase) return
+    const { error } = await supabase.auth.signOut()
+    setAuthMessage(error ? error.message : 'Signed out. Your local timeline is still available.')
   }
 
   const enableNotifications = async () => {
@@ -186,8 +210,10 @@ export function PlanView({
           </section>
 
           <section className="card p-5 lg:p-6">
-            <div className="flex items-center gap-3"><Cloud size={18} className="text-mint" /><div><div className="text-sm font-medium">Cloud backup</div><div className="mt-1 text-xs text-muted">{hasSupabaseConfig ? 'Supabase is configured' : 'Optional · local mode is fully functional'}</div></div></div>
-            {hasSupabaseConfig ? <div className="mt-4 flex gap-2"><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" className="min-w-0 flex-1 text-sm" /><button onClick={() => void magicLink()} className="rounded-xl bg-white px-4 text-xs font-semibold text-ink">Sign in</button></div> : <div className="mt-4 flex items-start gap-2 rounded-xl bg-panel-2 p-3 text-xs leading-5 text-muted"><WifiOff size={15} className="mt-0.5 shrink-0" />Add the two Vite environment variables to enable background sync. Your local data is unaffected.</div>}
+            <div className="flex items-center gap-3"><Cloud size={18} className="text-mint" /><div className="min-w-0"><div className="text-sm font-medium">Cloud backup</div><div className="mt-1 truncate text-xs text-muted">{signedInEmail ? `Signed in as ${signedInEmail}` : hasSupabaseConfig ? 'Ready to connect' : 'Optional · local mode is fully functional'}</div></div></div>
+            {hasSupabaseConfig && !signedInEmail && <div className="mt-4 flex gap-2"><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" className="min-w-0 flex-1 text-sm" /><button onClick={() => void magicLink()} className="rounded-xl bg-white px-4 text-xs font-semibold text-ink">Email link</button></div>}
+            {signedInEmail && <div className="mt-4 grid grid-cols-2 gap-2"><button onClick={() => void syncNow()} className="flex items-center justify-center gap-2 rounded-xl bg-mint px-3 py-2.5 text-xs font-semibold text-ink"><RefreshCw size={14} />Sync now</button><button onClick={() => void signOut()} className="flex items-center justify-center gap-2 rounded-xl border border-line px-3 py-2.5 text-xs text-muted"><LogOut size={14} />Sign out</button></div>}
+            {!hasSupabaseConfig && <div className="mt-4 flex items-start gap-2 rounded-xl bg-panel-2 p-3 text-xs leading-5 text-muted"><WifiOff size={15} className="mt-0.5 shrink-0" />Add the two Vite environment variables to enable background sync. Your local timeline is unaffected.</div>}
             {authMessage && <p className="mt-3 text-xs text-mint">{authMessage}</p>}
           </section>
 

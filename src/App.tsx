@@ -29,8 +29,8 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    scheduleLocalReminders(data.schedules, data.logs, reminders)
-  }, [data.logs, data.schedules, reminders])
+    scheduleLocalReminders(data.schedules, reminders)
+  }, [data.schedules, reminders])
 
   useEffect(() => {
     void getMeta('reminder_preferences').then((stored) => {

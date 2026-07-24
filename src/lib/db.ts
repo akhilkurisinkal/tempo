@@ -125,7 +125,7 @@ export async function getAll<T>(table: SyncTable): Promise<T[]> {
   return (await getDB()).getAll(table) as Promise<T[]>
 }
 
-export async function getByDate<T>(table: 'daily_schedules' | 'daily_logs', date: string) {
+export async function getByDate<T>(table: 'daily_schedules', date: string) {
   return (await getDB()).getFromIndex(table, 'by-date', date) as Promise<T | undefined>
 }
 
