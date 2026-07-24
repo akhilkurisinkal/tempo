@@ -38,6 +38,8 @@ input, select {
   outline: none;
 }
 input:focus, select:focus { border-color: #b8f66b; box-shadow: 0 0 0 3px #b8f66b1a; }
+input[type="date"] { width: 100%; min-width: 0; max-width: 100%; }
+input[type="date"]::-webkit-date-and-time-value { min-width: 0; text-align: left; }
 
 .safe-top { padding-top: max(1rem, env(safe-area-inset-top)); }
 .safe-bottom { padding-bottom: max(.75rem, env(safe-area-inset-bottom)); }

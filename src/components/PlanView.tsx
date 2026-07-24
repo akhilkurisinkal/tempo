@@ -235,9 +235,9 @@ export function PlanView({
               </button>
             ))}
           </div>
-          <div className="mt-6 grid gap-4 sm:grid-cols-2">
-            <label className="text-xs text-muted">Starts<input className="mt-2 block w-full" type="date" value={start} onChange={(event) => setStart(event.target.value)} /></label>
-            <label className="text-xs text-muted">Ends<input className="mt-2 block w-full" type="date" min={start} value={end} onChange={(event) => setEnd(event.target.value)} /></label>
+          <div className="mt-6 grid min-w-0 gap-4 sm:grid-cols-2">
+            <label className="min-w-0 text-xs text-muted">Starts<input className="mt-2 block min-w-0 max-w-full" type="date" value={start} onChange={(event) => setStart(event.target.value)} /></label>
+            <label className="min-w-0 text-xs text-muted">Ends<input className="mt-2 block min-w-0 max-w-full" type="date" min={start} value={end} onChange={(event) => setEnd(event.target.value)} /></label>
           </div>
           <div className="mt-6">
             <div className="flex items-center justify-between"><span className="text-xs text-muted">Weekly days off</span><span className="text-[10px] text-muted">{daysOff.length}/2 selected</span></div>

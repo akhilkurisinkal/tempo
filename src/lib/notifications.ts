@@ -63,7 +63,7 @@ export function scheduleLocalReminders(
   ])
   for (const schedule of schedules.filter((item) => relevantDates.has(item.date))) {
     for (const { event, occursAt } of eventOccurrences(schedule)) {
-      if (event.type === 'custom') continue
+      if (event.type === 'custom' || event.completed) continue
       const eventType: ReminderEventType = event.type
       if (!preferences.eventTypes[eventType]) continue
       const lead = eventType === 'wake' ? 0 : preferences.leadMinutes

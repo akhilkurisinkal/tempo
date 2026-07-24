@@ -3,6 +3,7 @@ import {
   AlarmClock,
   BedDouble,
   BriefcaseBusiness,
+  Check,
   ChevronLeft,
   ChevronRight,
   Clock3,
@@ -68,6 +69,20 @@ export function TodayView({
 
   const changeDate = (amount: number) => setDate(format(addDays(parseISO(date), amount), 'yyyy-MM-dd'))
   const scrollToTimeline = () => document.getElementById('daily-timeline')?.scrollIntoView({ behavior: 'smooth' })
+  const toggleEventDone = (event: ScheduleEvent) => {
+    const completed = !event.completed
+    void saveSchedule({
+      ...schedule!,
+      events: schedule!.events.map((candidate) => candidate.id === event.id
+        ? {
+            ...candidate,
+            completed,
+            completed_at: completed ? new Date().toISOString() : undefined,
+          }
+        : candidate),
+      updated_at: new Date().toISOString(),
+    })
+  }
 
   if (!schedule) {
     return (
@@ -137,12 +152,13 @@ export function TodayView({
           {(editing ? draftEvents : schedule.events).map((item, index) => {
             const Icon = icons[item.type]
             return (
-              <div key={item.id} className="timeline-line relative grid grid-cols-[2.5rem_4rem_1fr] items-start gap-2 pb-5">
-                <div className={`relative z-10 grid size-10 place-items-center rounded-xl ${phase.current?.id === item.id ? 'bg-mint text-ink' : 'border border-line bg-panel-2 text-muted'}`}><Icon size={17} /></div>
+              <div key={item.id} className={`timeline-line relative grid items-start gap-2 pb-5 ${editing ? 'grid-cols-[2.5rem_4rem_minmax(0,1fr)]' : 'grid-cols-[2.5rem_4rem_minmax(0,1fr)_2.25rem]'}`}>
+                <div className={`relative z-10 grid size-10 place-items-center rounded-xl ${item.completed ? 'border border-mint/30 bg-mint/10 text-mint' : phase.current?.id === item.id ? 'bg-mint text-ink' : 'border border-line bg-panel-2 text-muted'}`}><Icon size={17} /></div>
                 {editing ? <input aria-label={`${item.title} time`} type="time" value={item.start} onChange={(event) => setDraftEvents((events) => events.map((candidate, itemIndex) => itemIndex === index ? { ...candidate, start: event.target.value } : candidate))} className="mt-0.5 w-full !px-1.5 !py-2 text-xs" /> : <span className="tabular pt-2.5 text-xs font-medium text-muted">{item.start}</span>}
-                <div className="pt-1.5">
-                  {editing ? <input aria-label="Event title" value={item.title} onChange={(event) => setDraftEvents((events) => events.map((candidate, itemIndex) => itemIndex === index ? { ...candidate, title: event.target.value } : candidate))} className="w-full !py-2 text-sm" /> : <><div className="text-sm font-medium">{item.title}</div>{item.end && <div className="mt-1 text-xs text-muted">Until {item.end}</div>}</>}
+                <div className={`min-w-0 pt-1.5 ${item.completed && !editing ? 'opacity-55' : ''}`}>
+                  {editing ? <input aria-label="Event title" value={item.title} onChange={(event) => setDraftEvents((events) => events.map((candidate, itemIndex) => itemIndex === index ? { ...candidate, title: event.target.value } : candidate))} className="w-full !py-2 text-sm" /> : <><div className={`truncate text-sm font-medium ${item.completed ? 'line-through' : ''}`}>{item.title}</div>{item.end && <div className="mt-1 text-xs text-muted">Until {item.end}</div>}</>}
                 </div>
+                {!editing && <button aria-label={item.completed ? `Mark ${item.title} as not done` : `Mark ${item.title} as done`} aria-pressed={Boolean(item.completed)} onClick={() => toggleEventDone(item)} className={`mt-0.5 grid size-9 place-items-center rounded-xl border transition ${item.completed ? 'border-mint bg-mint text-ink' : 'border-line bg-panel-2 text-muted hover:border-mint/50 hover:text-mint'}`}><Check size={16} strokeWidth={2.5} /></button>}
               </div>
             )
           })}

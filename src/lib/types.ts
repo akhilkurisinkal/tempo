@@ -37,6 +37,8 @@ export interface ScheduleEvent {
   start: string
   end?: string
   note?: string
+  completed?: boolean
+  completed_at?: string
 }
 
 export interface DailySchedule extends BaseRecord {
